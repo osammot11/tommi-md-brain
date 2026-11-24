@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "dev": "node --env-file-if-exists=.env --watch server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "desktop:dev": "npx --yes @tauri-apps/cli@2.12.4 dev --no-dev-server",
+    "desktop:build": "npx --yes @tauri-apps/cli@2.12.4 build --bundles app"
   },
   "engines": {
     "node": ">=22"

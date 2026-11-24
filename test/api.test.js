@@ -50,6 +50,9 @@ test('flusso file e protezioni principali', async () => {
     assert.equal((await request('POST', '/api/trash/restore', { id: trashedFolder.id }, cookie)).status, 200);
     assert.equal((await request('GET', '/api/items?path=Progetti%2FClienti', undefined, cookie)).data.items[0].name, 'Acme');
     assert.equal((await request('POST', '/api/files', { path: 'Progetti/Idea.md', content: '# Idea' }, cookie)).status, 201);
+    const catalog = (await request('GET', '/api/tree?files=1', undefined, cookie)).data;
+    assert.deepEqual(catalog.folders, folders);
+    assert.deepEqual(catalog.files.map(({ path, editable }) => ({ path, editable })), [{ path: 'Progetti/Idea.md', editable: true }]);
     const file = await request('GET', '/api/file?path=Progetti%2FIdea.md', undefined, cookie);
     assert.equal(file.data.content, '# Idea');
     const save = await request('PUT', '/api/file', { path: 'Progetti/Idea.md', content: '# Idea\n\nContenuto', modifiedAt: file.data.modifiedAt }, cookie);

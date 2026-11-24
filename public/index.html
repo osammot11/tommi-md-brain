@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f4f0">
+  <meta name="theme-color" content="#f3f3eb">
   <title>Tommi Brain</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
@@ -21,45 +21,186 @@
     </form>
   </section>
 
+  <section id="desktop-setup" class="login-screen hidden" data-tauri-drag-region>
+    <div class="login-card">
+      <div class="brand-mark large">◈</div>
+      <h1>Tommi Brain</h1>
+      <p>Apri una cartella per leggere e modificare i tuoi file Markdown. Puoi scegliere anche il tuo vault di Obsidian.</p>
+      <button id="desktop-setup-choose" class="button primary full" type="button">Scegli cartella</button>
+      <p id="desktop-setup-error" class="error" role="alert"></p>
+    </div>
+  </section>
+
   <div id="app" class="app hidden">
-    <aside id="sidebar" class="sidebar">
-      <div class="sidebar-top">
-        <div class="brand"><div class="brand-mark">◈</div><div><strong>Tommi Brain</strong><small>Il tuo spazio personale</small></div></div>
-        <button id="sidebar-close" class="icon-button mobile-only" aria-label="Chiudi menu">×</button>
+    <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="Chiudi navigazione"></button>
+    <aside id="sidebar" class="sidebar" aria-label="Navigazione dell’archivio">
+      <header class="sidebar-top" data-tauri-drag-region>
+        <div class="brand"><span class="brand-mark" aria-hidden="true">◈</span><strong>Tommi Brain</strong></div>
+        <button id="sidebar-close" class="icon-button mobile-only" aria-label="Chiudi navigazione">×</button>
+      </header>
+      <div class="sidebar-heading">
+        <button id="home-button" type="button" class="sidebar-home">Archivio</button>
+        <div class="sidebar-heading-actions">
+          <button id="sidebar-new-folder" class="icon-button" title="Nuova cartella" aria-label="Nuova cartella">＋</button>
+          <button id="collapse-folders" class="icon-button" title="Chiudi tutte le cartelle" aria-label="Chiudi tutte le cartelle">⌃</button>
+        </div>
       </div>
-      <button id="home-button" class="nav-item active"><span class="nav-icon">⌂</span> Tutti i file</button>
-      <div class="sidebar-heading"><span>CARTELLE</span><div class="sidebar-heading-actions"><button id="collapse-folders" class="subtle-icon collapse-icon" title="Chiudi tutte le cartelle" aria-label="Chiudi tutte le cartelle"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12M4 8h12M4 12h12M7 17l3-3 3 3"/></svg></button><button id="sidebar-new-folder" class="subtle-icon" title="Nuova cartella" aria-label="Nuova cartella">＋</button></div></div>
-      <nav id="folder-tree" class="folder-tree" aria-label="Cartelle"></nav>
-      <div class="sidebar-bottom"><button id="trash-button" class="nav-item"><span class="nav-icon">♻</span> Cestino</button><button id="backups-button" class="nav-item"><span class="nav-icon">◷</span> Backup</button><button id="logout-button" class="nav-item"><span class="nav-icon">↪</span> Esci</button></div>
+      <nav id="folder-tree" class="folder-tree" aria-label="File e cartelle"></nav>
+      <footer class="sidebar-bottom">
+        <div class="sidebar-tools">
+          <button id="trash-button" class="nav-item">Cestino</button>
+          <button id="backups-button" class="nav-item">Backup</button>
+          <button id="logout-button" class="nav-item">Esci</button>
+        </div>
+        <button id="desktop-sync-button" class="sync-button hidden" title="Sincronizzazione">
+          <span class="sync-indicator" aria-hidden="true"></span>
+          <span class="sync-copy"><strong>Sincronizzazione</strong><small id="desktop-sync-label">Solo locale</small></span>
+          <span class="sync-chevron" aria-hidden="true">›</span>
+        </button>
+      </footer>
     </aside>
 
-    <main class="workspace">
-      <header class="topbar">
-        <div class="topbar-left"><button id="menu-button" class="icon-button mobile-only" aria-label="Apri menu">☰</button><div id="breadcrumbs" class="breadcrumbs"></div></div>
-        <div class="topbar-actions"><div class="search-box"><span>⌕</span><input id="search" type="search" placeholder="Cerca tra le note..." aria-label="Cerca file e contenuto"><kbd>⌘ K</kbd></div><button id="new-button" class="button primary">＋ <span>Nuovo</span></button></div>
+    <main class="workspace" id="workspace">
+      <header class="topbar" data-tauri-drag-region>
+        <button id="menu-button" class="icon-button panel-button" title="Mostra o nascondi navigazione" aria-label="Mostra o nascondi navigazione" aria-controls="sidebar" aria-expanded="true"><span class="panel-icon" aria-hidden="true"></span></button>
+        <button id="quick-button" class="quick-trigger" type="button" aria-label="Apertura rapida dei file">
+          <span class="search-icon" aria-hidden="true"></span><span>Apri file</span><kbd id="quick-keys">⌘ K</kbd>
+        </button>
+        <button id="new-button" class="button primary" type="button">＋ <span>Nuova nota</span></button>
       </header>
+
+      <div class="tabstrip" aria-label="Schede aperte">
+        <div id="workspace-tabs" class="workspace-tabs"></div>
+      </div>
       <div id="notice" class="notice hidden" role="status"></div>
 
       <section id="browser-view" class="content">
-        <div class="page-head"><div><div class="eyebrow">IL TUO ARCHIVIO</div><h1 id="page-title">Tutti i file</h1><p id="page-subtitle">Un posto per ogni idea.</p></div><div class="page-head-actions"><button id="subfolder-button" class="button secondary hidden">＋ Sottocartella</button><button id="upload-folder-button" class="button secondary"><span>↑</span> Carica cartella</button><button id="upload-button" class="button secondary"><span>↑</span> Carica file</button></div><input id="upload-input" type="file" multiple hidden><input id="upload-folder-input" type="file" webkitdirectory multiple hidden></div>
-        <div class="list-header"><span>NOME</span><span>ULTIMA MODIFICA</span><span>DIMENSIONE</span><span></span></div>
+        <header class="page-head">
+          <div>
+            <h1 id="page-title">Tutti i file</h1>
+            <p id="page-subtitle" class="hidden"></p>
+          </div>
+          <div class="page-head-actions">
+            <label class="search-box"><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" placeholder="Cerca nel contenuto" aria-label="Cerca nel contenuto"></label>
+            <details class="action-menu" id="import-menu">
+              <summary class="button secondary">Carica <span aria-hidden="true">⌄</span></summary>
+              <div class="menu-panel">
+                <button id="upload-button" type="button">Carica file</button>
+                <button id="upload-folder-button" type="button">Carica cartella</button>
+                <button id="subfolder-button" type="button">Nuova cartella</button>
+              </div>
+            </details>
+          </div>
+        </header>
+        <input id="upload-input" type="file" multiple hidden>
+        <input id="upload-folder-input" type="file" webkitdirectory multiple hidden>
+        <div class="list-header"><span>Nome</span><span>Ultima modifica</span><span>Dimensione</span><span></span></div>
         <div id="items" class="items" aria-live="polite"></div>
-        <div id="empty" class="empty hidden"><div class="empty-icon">✦</div><h2>Qui c’è spazio per una nuova idea</h2><p>Crea una nota, una cartella oppure carica un file.</p><button id="empty-new" class="button primary">＋ Crea una nota</button></div>
-        <div id="search-empty" class="empty hidden"><div class="empty-icon">⌕</div><h2>Nessun risultato</h2><p>Prova con un’altra parola chiave.</p></div>
+        <div id="empty" class="empty hidden"><h2>Questa cartella è vuota</h2><button id="empty-new" class="button secondary">Crea una nota</button></div>
+        <div id="search-empty" class="empty hidden"><h2>Nessun risultato</h2><p>Prova con un’altra parola chiave.</p></div>
       </section>
 
-      <section id="trash-view" class="content hidden"><div class="page-head"><div><div class="eyebrow">RECUPERO</div><h1>Cestino</h1><p>I file eliminati possono essere ripristinati.</p></div></div><div class="list-header"><span>NOME</span><span>ELIMINATO IL</span><span>TIPO</span><span></span></div><div id="trash-items" class="items"></div><div id="trash-empty" class="empty hidden"><div class="empty-icon">♻</div><h2>Il cestino è vuoto</h2><p>I file eliminati appariranno qui.</p></div></section>
+      <section id="trash-view" class="content hidden">
+        <header class="page-head"><div><h1>Cestino</h1><p>Puoi ripristinare i file o le cartelle da qui.</p></div></header>
+        <div class="list-header"><span>Nome</span><span>Eliminato il</span><span>Tipo</span><span></span></div>
+        <div id="trash-items" class="items"></div>
+        <div id="trash-empty" class="empty hidden"><h2>Il cestino è vuoto</h2></div>
+      </section>
 
       <section id="file-view" class="file-view hidden">
-        <div class="file-toolbar"><button id="back-button" class="back-button">← <span>Torna ai file</span></button><div class="file-actions"><button id="history-file" class="icon-button" title="Cronologia versioni" aria-label="Cronologia versioni">◷</button><button id="template-file" class="icon-button" title="Salva come modello" aria-label="Salva come modello">▤</button><button id="rename-file" class="icon-button" title="Rinomina" aria-label="Rinomina">✎</button><button id="move-file" class="icon-button" title="Sposta" aria-label="Sposta">↗</button><button id="download-file" class="icon-button" title="Scarica" aria-label="Scarica">↓</button><button id="delete-file" class="icon-button danger-text" title="Elimina" aria-label="Elimina">⌫</button></div></div>
-        <div class="document"><div class="document-head"><div class="eyebrow" id="file-location">NOTA</div><h1 id="file-title"></h1><p id="file-meta"></p><div id="properties-panel" class="properties-panel hidden"><div id="properties-list" class="property-chips"></div><button id="edit-properties" class="property-edit">＋ Proprietà</button></div></div><div id="editor-controls" class="editor-controls"><div class="segmented"><button id="preview-tab" class="selected">Anteprima</button><button id="edit-tab">Modifica</button></div><div class="save-status"><span id="dirty-indicator"></span><button id="save-button" class="button primary" disabled>Salva</button></div></div><div id="format-toolbar" class="format-toolbar hidden"><button type="button" data-format="heading" title="Titolo">H</button><button type="button" data-format="bold" title="Grassetto">B</button><button type="button" data-format="italic" title="Corsivo"><i>I</i></button><button type="button" data-format="list" title="Elenco">☷</button><button type="button" data-format="task" title="Checklist">☑</button><button type="button" data-format="link" title="Collegamento a nota">↗</button><button id="attach-button" type="button" title="Inserisci allegato">▧ Allegato</button><input id="attachment-input" type="file" multiple hidden></div><article id="preview" class="markdown"></article><textarea id="editor" class="editor hidden" spellcheck="true" aria-label="Contenuto del file"></textarea><div id="binary-preview" class="binary-preview hidden"></div><div id="links-panel" class="links-panel hidden"><div><h3>Collegamenti</h3><div id="outbound-links"></div></div><div><h3>Citata in</h3><div id="backlinks"></div></div></div></div>
+        <header class="file-toolbar">
+          <div id="breadcrumbs" class="breadcrumbs" aria-label="Percorso del file"></div>
+          <div class="file-actions">
+            <div id="editor-controls" class="editor-controls">
+              <div class="segmented" aria-label="Modalità della nota">
+                <button id="preview-tab" type="button" class="selected" aria-pressed="true">Leggi</button>
+                <button id="edit-tab" type="button" aria-pressed="false">Modifica</button>
+              </div>
+            </div>
+            <details id="file-menu" class="action-menu">
+              <summary class="icon-button" aria-label="Azioni sul file" title="Azioni sul file">···</summary>
+              <div class="menu-panel">
+                <button id="history-file" type="button">Cronologia versioni</button>
+                <button id="template-file" type="button">Salva come modello</button>
+                <button id="rename-file" type="button">Rinomina</button>
+                <button id="move-file" type="button">Sposta</button>
+                <button id="download-file" type="button">Scarica</button>
+                <button id="delete-file" type="button" class="danger-text">Sposta nel cestino</button>
+              </div>
+            </details>
+          </div>
+        </header>
+        <div class="document">
+          <div class="document-head">
+            <h1 id="file-title"></h1>
+            <div id="properties-panel" class="properties-panel hidden">
+              <div id="properties-list" class="property-chips"></div>
+              <button id="edit-properties" class="property-edit">＋ Proprietà</button>
+            </div>
+          </div>
+          <div id="format-toolbar" class="format-toolbar hidden" aria-label="Formattazione">
+            <button type="button" data-format="heading" title="Titolo" aria-label="Titolo">H</button>
+            <button type="button" data-format="bold" title="Grassetto" aria-label="Grassetto">B</button>
+            <button type="button" data-format="italic" title="Corsivo" aria-label="Corsivo"><i>I</i></button>
+            <button type="button" data-format="list" title="Elenco" aria-label="Elenco">☷</button>
+            <button type="button" data-format="task" title="Checklist" aria-label="Checklist">☑</button>
+            <button type="button" data-format="link" title="Collegamento a nota" aria-label="Collegamento a nota">↗</button>
+            <button id="attach-button" type="button">＋ Allegato</button>
+            <input id="attachment-input" type="file" multiple hidden>
+          </div>
+          <article id="preview" class="markdown"></article>
+          <textarea id="editor" class="editor hidden" spellcheck="true" aria-label="Contenuto del file"></textarea>
+          <div id="binary-preview" class="binary-preview hidden"></div>
+          <div id="links-panel" class="links-panel hidden">
+            <div><h3>Collegamenti</h3><div id="outbound-links"></div></div>
+            <div><h3>Citata in</h3><div id="backlinks"></div></div>
+          </div>
+        </div>
       </section>
+      <footer id="document-status" class="document-status hidden">
+        <span id="dirty-indicator" role="status"></span>
+        <span id="document-count"></span>
+        <button id="save-draft-copy" class="button secondary hidden">Salva una copia</button>
+        <button id="save-button" class="button secondary" disabled>Salva</button>
+      </footer>
     </main>
   </div>
 
+  <dialog id="quick-dialog" class="quick-dialog" aria-label="Apertura rapida">
+    <header class="quick-header">
+      <span class="search-icon" aria-hidden="true"></span>
+      <input id="quick-input" type="search" placeholder="Scrivi il nome o il percorso di un file" aria-label="Nome o percorso del file" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="quick-results" autocomplete="off" spellcheck="false">
+      <button id="quick-close" type="button" class="icon-button" aria-label="Chiudi apertura rapida">×</button>
+    </header>
+    <p id="quick-empty" class="quick-empty hidden"></p>
+    <ul id="quick-results" class="quick-results" role="listbox" aria-label="File trovati"></ul>
+    <footer class="quick-footer">
+      <div><kbd>↑</kbd> <kbd>↓</kbd> Seleziona <kbd>↵</kbd> Apri</div>
+      <button id="quick-create" type="button" class="button secondary">Crea nota</button>
+    </footer>
+  </dialog>
   <dialog id="dialog" class="dialog"><form id="dialog-form" method="dialog"><div class="dialog-heading"><div><div id="dialog-eyebrow" class="eyebrow">AZIONE</div><h2 id="dialog-title"></h2></div><button id="dialog-close" type="button" class="icon-button" aria-label="Chiudi">×</button></div><p id="dialog-description"></p><div id="dialog-fields"></div><div class="dialog-actions"><button id="dialog-cancel" class="button secondary" type="button">Annulla</button><button id="dialog-submit" class="button primary" type="submit">Conferma</button></div></form></dialog>
+  <dialog id="desktop-dialog" class="dialog wide">
+    <div class="dialog-heading"><h2>Sincronizzazione</h2><button id="desktop-dialog-close" class="icon-button" aria-label="Chiudi">×</button></div>
+    <div class="desktop-vault">
+      <div><strong>Cartella locale</strong><p id="desktop-vault-path"></p></div>
+      <div class="desktop-actions"><button id="desktop-open-vault" class="button secondary">Mostra nel Finder</button><button id="desktop-change-vault" class="button secondary">Cambia cartella</button></div>
+    </div>
+    <form id="desktop-cloud-form">
+      <label for="desktop-cloud-origin">URL del server Brain</label>
+      <input id="desktop-cloud-origin" type="url" placeholder="https://brain.produceavalue.com" required>
+      <label for="desktop-cloud-token">Token API del server</label>
+      <input id="desktop-cloud-token" type="password" autocomplete="off">
+      <p id="desktop-cloud-error" class="error" role="alert"></p>
+      <div class="desktop-actions"><button id="desktop-cloud-save" class="button secondary" type="submit">Salva connessione</button><button id="desktop-disconnect" class="button secondary" type="button" hidden>Disconnetti</button></div>
+    </form>
+    <div class="desktop-sync-footer">
+      <div><p id="desktop-sync-status" role="status"></p><ul id="desktop-sync-issues"></ul></div>
+      <button id="desktop-sync-now" class="button primary">Sincronizza ora</button>
+    </div>
+  </dialog>
   <dialog id="history-dialog" class="dialog wide"><div class="dialog-heading"><div><div class="eyebrow">RECUPERO</div><h2>Cronologia versioni</h2></div><button id="history-close" class="icon-button" aria-label="Chiudi">×</button></div><div id="history-list" class="history-list"></div><pre id="history-preview" class="history-preview"></pre><div class="dialog-actions"><button id="history-restore" class="button primary" disabled>Ripristina questa versione</button></div></dialog>
-  <dialog id="backup-dialog" class="dialog wide"><div class="dialog-heading"><div><div class="eyebrow">SICUREZZA</div><h2>Backup dell’archivio</h2></div><button id="backup-close" class="icon-button" aria-label="Chiudi">×</button></div><p>Una copia automatica al giorno, conservata fuori dalla cartella dei file.</p><div id="backup-details" class="backup-details"></div><div class="dialog-actions"><button id="backup-now" class="button primary">Crea backup ora</button></div></dialog>
+  <dialog id="backup-dialog" class="dialog wide"><div class="dialog-heading"><div><div class="eyebrow">SICUREZZA</div><h2>Backup dell’archivio</h2></div><button id="backup-close" class="icon-button" aria-label="Chiudi">×</button></div><p id="backup-description">Una copia automatica al giorno, conservata fuori dalla cartella dei file.</p><div id="backup-details" class="backup-details"></div><div class="dialog-actions"><button id="backup-now" class="button primary">Crea backup ora</button></div></dialog>
   <div id="context-menu" class="context-menu hidden" role="menu" aria-label="Azioni elemento"></div>
   <div id="drop-overlay" class="drop-overlay hidden"><div>↓<strong>Rilascia per caricare i file</strong><span>nella cartella corrente</span></div></div>
 </body>

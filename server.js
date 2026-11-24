@@ -5,10 +5,13 @@ import { dirname, extname, join, resolve, sep, basename } from 'node:path';
 import { posix } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { createMcpHandler } from './mcp.js';
+import { createSyncStore, digest, syncApi } from './sync-store.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(process.env.BRAIN_DATA_DIR || join(here, 'data'));
+const desktop = process.env.BRAIN_DESKTOP === '1';
+const dataPath = resolve(process.env.BRAIN_DATA_DIR || join(here, 'data'));
+await fs.mkdir(dataPath, { recursive: true });
+const root = await fs.realpath(dataPath);
 const systemDir = join(root, '.brain');
 const trashDir = join(systemDir, 'trash');
 const versionsDir = join(systemDir, 'versions');
@@ -35,6 +38,13 @@ const backupRetention = Math.max(1, Math.min(30, Number(process.env.BRAIN_BACKUP
 let backupRunning = false;
 let lastBackup = null;
 let backupPromise = null;
+let pendingMutation = Promise.resolve();
+
+function exclusive(run) {
+  const next = pendingMutation.then(run);
+  pendingMutation = next.catch(() => {});
+  return next;
+}
 
 function error(status, message) { const e = new Error(message); e.status = status; return e; }
 function cleanPath(input = '') {
@@ -67,12 +77,14 @@ async function assertSafe(relative, allowMissingLast = false) {
   return localPath(clean);
 }
 async function parseJson(req) {
-  let data = '';
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    data += chunk;
-    if (data.length > maxText * 2) throw error(413, 'Richiesta troppo grande');
+    size += chunk.length;
+    if (size > maxText * 6 + 4096) throw error(413, 'Richiesta troppo grande');
+    chunks.push(chunk);
   }
-  try { return JSON.parse(data || '{}'); } catch { throw error(400, 'JSON non valido'); }
+  try { return size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { throw error(400, 'JSON non valido'); }
 }
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
@@ -88,7 +100,7 @@ function session(req) {
 }
 function authorized(req) {
   const bearer = /^Bearer (.+)$/i.exec(req.headers.authorization || '');
-  return session(req) || (!!apiToken && !!bearer && equal(apiToken, bearer[1]));
+  return (!desktop && session(req)) || (!!apiToken && !!bearer && equal(apiToken, bearer[1]));
 }
 function verifyPassword(candidate) {
   const salt = 'tommi-md-brain-login-v1';
@@ -115,10 +127,11 @@ async function list(relative) {
   const entries = await Promise.all(dirents.map(d => entry(cleanPath(relative), d)));
   return entries.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }) : a.type === 'folder' ? -1 : 1));
 }
-async function tree(relative = '', depth = 0) {
+async function tree(relative = '', depth = 0, files) {
   if (depth > 20) return [];
   const entries = await list(relative);
-  return Promise.all(entries.filter(e => e.type === 'folder').map(async e => ({ name: e.name, path: e.path, children: await tree(e.path, depth + 1) })));
+  if (files) files.push(...entries.filter(entry => entry.type === 'file'));
+  return Promise.all(entries.filter(e => e.type === 'folder').map(async e => ({ name: e.name, path: e.path, children: await tree(e.path, depth + 1, files) })));
 }
 async function search(query) {
   const results = [];
@@ -170,6 +183,18 @@ async function trashRecords() {
     try { records.push(await readJson(join(trashDir, itemId, 'meta.json'))); } catch { /* ignore incomplete entry */ }
   }
   return records.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+}
+async function trashItem(relative, full, check = async () => {}) {
+  const itemId = id();
+  const container = join(trashDir, itemId);
+  const stat = await fs.lstat(full);
+  await fs.mkdir(container);
+  try {
+    await writeJson(join(container, 'meta.json'), { id: itemId, path: relative, name: basename(relative), type: stat.isDirectory() ? 'folder' : 'file', deletedAt: new Date().toISOString() });
+    await check();
+    await fs.rename(full, join(container, 'item'));
+  } catch (e) { await fs.rm(container, { recursive: true, force: true }); throw e; }
+  return itemId;
 }
 async function makeBackup(force = false) {
   if (backupPromise) { await backupPromise; if (!force) return lastBackup; }
@@ -224,7 +249,7 @@ async function customTemplates() {
   return Promise.all(names.map(name => readJson(join(templatesDir, name))));
 }
 async function api(req, res, url) {
-  if (url.pathname === '/api/login' && req.method === 'POST') {
+  if (!desktop && url.pathname === '/api/login' && req.method === 'POST') {
     const ip = req.socket.remoteAddress || 'unknown';
     const attempt = loginAttempts.get(ip) || { count: 0, until: 0 };
     if (attempt.until > Date.now()) throw error(429, 'Troppi tentativi. Riprova tra qualche minuto.');
@@ -241,6 +266,12 @@ async function api(req, res, url) {
   }
   if (url.pathname === '/api/session' && req.method === 'GET') return send(res, 200, { authenticated: authorized(req) });
   if (!authorized(req)) throw error(401, 'Accesso richiesto');
+  if (url.pathname === '/api/sync' || url.pathname === '/api/sync/item') {
+    return syncApi(req, res, url, syncStore, send);
+  }
+  if (desktop && url.pathname === '/api/desktop/sync' && req.method === 'POST') {
+    return send(res, 200, await syncDesktop(await parseJson(req)));
+  }
   if (url.pathname === '/api/logout' && req.method === 'POST') return send(res, 200, { ok: true }, { 'Set-Cookie': `brain_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookie ? '; Secure' : ''}` });
   if (url.pathname === '/api/trash' && req.method === 'GET') return send(res, 200, { items: await trashRecords() });
   if (url.pathname === '/api/trash/restore' && req.method === 'POST') {
@@ -272,7 +303,7 @@ async function api(req, res, url) {
     const record = await readJson(join(versionsDir, `${body.id}.json`));
     const full = await assertSafe(record.path);
     await snapshotVersion(record.path, full);
-    const temp = `${full}.${randomBytes(6).toString('hex')}.tmp`;
+    const temp = join(dirname(full), `.brain-${randomBytes(6).toString('hex')}.tmp`);
     try { await fs.copyFile(join(versionsDir, `${body.id}.bin`), temp); await fs.rename(temp, full); }
     finally { await fs.rm(temp, { force: true }); }
     return send(res, 200, { path: record.path, modifiedAt: (await fs.stat(full)).mtime.toISOString() });
@@ -321,7 +352,12 @@ async function api(req, res, url) {
     }
     return send(res, 200, { outbound: [...outbound].sort(), backlinks: [...backlinks].sort() });
   }
-  if (url.pathname === '/api/tree' && req.method === 'GET') return send(res, 200, { folders: await tree() });
+  if (url.pathname === '/api/tree' && req.method === 'GET') {
+    const files = url.searchParams.get('files') === '1' ? [] : undefined;
+    const folders = await tree('', 0, files);
+    if (files) files.sort((a, b) => a.path.localeCompare(b.path, 'it'));
+    return send(res, 200, { folders, files });
+  }
   if (url.pathname === '/api/items' && req.method === 'GET') return send(res, 200, { items: await list(url.searchParams.get('path') || '') });
   if (url.pathname === '/api/search' && req.method === 'GET') {
     const q = (url.searchParams.get('q') || '').trim();
@@ -337,9 +373,12 @@ async function api(req, res, url) {
       res.writeHead(200, { 'Content-Type': mime[extname(full).toLowerCase()] || 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(basename(full))}`, 'Content-Length': stat.size, 'X-Content-Type-Options': 'nosniff' });
       return pipeline(createReadStream(full), res);
     }
-    if (!textExtensions.has(extname(full).toLowerCase())) return send(res, 200, { path: relative, editable: false, size: stat.size });
+    if (!textExtensions.has(extname(full).toLowerCase())) {
+      return send(res, 200, { path: relative, editable: false, size: stat.size, ...(desktop ? { modifiedAt: stat.mtime.toISOString() } : {}) });
+    }
     if (stat.size > maxText) throw error(413, 'File troppo grande per l’editor');
-    return send(res, 200, { path: relative, editable: true, content: await fs.readFile(full, 'utf8'), modifiedAt: stat.mtime.toISOString() });
+    const bytes = await fs.readFile(full);
+    return send(res, 200, { path: relative, editable: true, content: bytes.toString('utf8'), modifiedAt: stat.mtime.toISOString(), size: bytes.length, ...(desktop ? { contentHash: digest(bytes) } : {}) });
   }
   if (url.pathname === '/api/raw' && req.method === 'GET') {
     const relative = cleanPath(url.searchParams.get('path') || '');
@@ -359,11 +398,15 @@ async function api(req, res, url) {
     const stat = await fs.stat(full);
     if (!stat.isFile()) throw error(400, 'Non è un file');
     if (body.modifiedAt && stat.mtime.toISOString() !== body.modifiedAt) throw error(409, 'Il file è cambiato sul disco. Ricaricalo prima di salvare.');
+    const verifyContent = async () => {
+      if (body.contentHash && digest(await fs.readFile(full)) !== body.contentHash) throw error(409, 'Il file è cambiato sul disco. Ricaricalo prima di salvare.');
+    };
+    await verifyContent();
     await snapshotVersion(relative, full);
-    const temp = `${full}.${randomBytes(6).toString('hex')}.tmp`;
-    try { await fs.writeFile(temp, body.content, { flag: 'wx' }); await fs.rename(temp, full); }
+    const temp = join(dirname(full), `.brain-${randomBytes(6).toString('hex')}.tmp`);
+    try { await fs.writeFile(temp, body.content, { flag: 'wx', mode: stat.mode }); await verifyContent(); await fs.rename(temp, full); }
     finally { await fs.rm(temp, { force: true }); }
-    return send(res, 200, { ok: true, modifiedAt: (await fs.stat(full)).mtime.toISOString() });
+    return send(res, 200, { ok: true, modifiedAt: (await fs.stat(full)).mtime.toISOString(), ...(desktop ? { contentHash: digest(body.content) } : {}) });
   }
   if (url.pathname === '/api/folders' && req.method === 'POST') {
     const body = await parseJson(req);
@@ -390,7 +433,7 @@ async function api(req, res, url) {
     const full = await assertSafe(relative, true);
     if (Number(req.headers['content-length'] || 0) > maxUpload) throw error(413, 'File troppo grande (massimo 25 MB)');
     let bytes = 0;
-    const temp = `${full}.${randomBytes(6).toString('hex')}.tmp`;
+    const temp = join(dirname(full), `.brain-${randomBytes(6).toString('hex')}.tmp`);
     const output = createWriteStream(temp, { flags: 'wx' });
     try {
       req.on('data', chunk => { bytes += chunk.length; if (bytes > maxUpload) req.destroy(error(413, 'File troppo grande')); });
@@ -415,21 +458,13 @@ async function api(req, res, url) {
     const relative = cleanPath(body.path);
     if (!relative) throw error(400, 'Impossibile eliminare la cartella principale');
     const full = await assertSafe(relative);
-    const itemId = id();
-    const container = join(trashDir, itemId);
-    const stat = await fs.stat(full);
-    await fs.mkdir(container);
-    try {
-      await writeJson(join(container, 'meta.json'), { id: itemId, path: relative, name: basename(relative), type: stat.isDirectory() ? 'folder' : 'file', deletedAt: new Date().toISOString() });
-      await fs.rename(full, join(container, 'item'));
-    } catch (e) { await fs.rm(container, { recursive: true, force: true }); throw e; }
-    return send(res, 200, { ok: true, trashId: itemId });
+    return send(res, 200, { ok: true, trashId: await trashItem(relative, full) });
   }
   throw error(404, 'Operazione non trovata');
 }
 async function staticFile(req, res, url) {
   if (!['GET', 'HEAD'].includes(req.method)) throw error(405, 'Metodo non consentito');
-  const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/upload.js': ['upload.js', 'text/javascript; charset=utf-8'], '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
+  const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/desktop.js': ['desktop.js', 'text/javascript; charset=utf-8'], '/upload.js': ['upload.js', 'text/javascript; charset=utf-8'], '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
   const asset = assets[url.pathname];
   if (!asset) throw error(404, 'Pagina non trovata');
   const body = await fs.readFile(join(here, 'public', asset[0]));
@@ -437,7 +472,8 @@ async function staticFile(req, res, url) {
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-if (!password || password === 'change-this-long-password' || secret.length < 32 || secret.startsWith('replace-with-') || (configuredApiToken && configuredApiToken.length < 32)) {
+if ((!desktop && (!password || password === 'change-this-long-password' || secret.length < 32 || secret.startsWith('replace-with-'))) ||
+    ((desktop || configuredApiToken) && configuredApiToken.length < 32)) {
   console.error('Imposta BRAIN_PASSWORD e BRAIN_SESSION_SECRET (almeno 32 caratteri); l’eventuale BRAIN_API_TOKEN richiede almeno 32 caratteri.');
   process.exit(1);
 }
@@ -445,21 +481,45 @@ if (backupRoot === root || backupRoot.startsWith(root + sep)) {
   console.error('BRAIN_BACKUP_DIR deve essere fuori da BRAIN_DATA_DIR.');
   process.exit(1);
 }
-await fs.mkdir(root, { recursive: true });
-await Promise.all([fs.mkdir(trashDir, { recursive: true }), fs.mkdir(versionsDir, { recursive: true }), fs.mkdir(templatesDir, { recursive: true })]);
-const mcp = createMcpHandler({ port, password, secret, apiToken, oauthStatePath: join(systemDir, 'oauth-refresh-used.json'), publicUrl: process.env.BRAIN_PUBLIC_URL || 'https://brain.produceavalue.com' });
-makeBackup().catch(e => console.error('Backup automatico non riuscito:', e));
-setInterval(() => makeBackup().catch(e => console.error('Backup automatico non riuscito:', e)), 60 * 60 * 1000).unref();
-createServer(async (req, res) => {
+for (const dir of [systemDir, trashDir, versionsDir, templatesDir]) {
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  if (!(await fs.lstat(dir)).isDirectory()) throw new Error('Cartella di servizio non valida');
+}
+const syncStore = createSyncStore({
+  root, systemDir, assertSafe, cleanPath, snapshotVersion, trashItem,
+  editable: path => textExtensions.has(extname(path).toLowerCase())
+});
+const syncDesktop = desktop
+  ? (await import('./desktop-sync.js')).createDesktopSync({ store: syncStore, systemDir, cleanPath, exclusive })
+  : null;
+const mcp = desktop ? null : (await import('./mcp.js')).createMcpHandler({ port, password, secret, apiToken, oauthStatePath: join(systemDir, 'oauth-refresh-used.json'), publicUrl: process.env.BRAIN_PUBLIC_URL || 'https://brain.produceavalue.com' });
+if (!desktop) {
+  makeBackup().catch(e => console.error('Backup automatico non riuscito:', e));
+  setInterval(() => makeBackup().catch(e => console.error('Backup automatico non riuscito:', e)), 60 * 60 * 1000).unref();
+}
+const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname !== '/mcp') checkOrigin(req);
-    if (await mcp.handle(req, res, url) !== false) return;
-    if (url.pathname.startsWith('/api/')) await api(req, res, url);
-    else await staticFile(req, res, url);
+    if (mcp && await mcp.handle(req, res, url) !== false) return;
+    if (url.pathname.startsWith('/api/')) {
+      const serial = url.pathname !== '/api/desktop/sync' &&
+        (url.pathname.startsWith('/api/sync') || !['GET', 'HEAD'].includes(req.method));
+      if (serial && authorized(req)) await exclusive(() => api(req, res, url));
+      else await api(req, res, url);
+    } else if (!desktop) await staticFile(req, res, url);
+    else throw error(404, 'Pagina non trovata');
   } catch (e) {
     if (!res.headersSent) send(res, e.status || (e.code === 'EEXIST' ? 409 : e.code === 'ENOENT' ? 404 : 500), { error: e.status || e.code === 'EEXIST' || e.code === 'ENOENT' ? e.message : 'Errore interno del server' });
     else res.destroy();
     if (!e.status && e.code !== 'EEXIST') console.error(e);
   }
-}).listen(port, '127.0.0.1', () => console.log(`Brain pronto su http://127.0.0.1:${port}`));
+});
+server.listen(port, '127.0.0.1', () => {
+  if (desktop) console.log(server.address().port);
+  else console.log(`Brain pronto su http://127.0.0.1:${server.address().port}`);
+});
+if (desktop) {
+  process.stdin.resume();
+  process.stdin.on('end', () => process.exit(0));
+}

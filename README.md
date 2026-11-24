@@ -20,7 +20,7 @@ Usa **Carica cartella** per importare una cartella con i suoi file e sottocartel
 
 ## Avvio locale
 
-Richiede Node.js 22 o superiore. Non ci sono dipendenze npm da installare.
+Richiede Node.js 22 o superiore. Installa le dipendenze con `npm ci`.
 
 ```bash
 cp .env.example .env
@@ -52,7 +52,29 @@ L’app web è in esecuzione sulla VPS; dopo ogni aggiornamento esegui `git pull
 
 L’interfaccia usa gli endpoint descritti in [`docs/api.md`](docs/api.md). Il server MCP integrato espone strumenti di lettura e modifica su `/mcp`; usa l’API HTTP locale con un token interno temporaneo. Per l’autenticazione di ChatGPT e Claude pubblica un flusso OAuth 2.1 con PKCE, che richiede la password personale di Brain. La [guida MCP per ChatGPT e Claude](docs/mcp-chatgpt.md) descrive deploy, strumenti, collegamento diretto e compatibilità del pacchetto privato. La configurazione di quest’ultimo è in [`plugin/tommi-brain`](plugin/tommi-brain).
 
-Una futura app desktop Tauri per macOS potrà riutilizzare l’interfaccia e comunicare con questa API. L’autenticazione e la conservazione sicura delle credenziali nel client desktop verranno progettate nella fase Tauri.
+## App desktop per macOS
+
+Tommi Brain apre una cartella di Markdown direttamente dal disco. Puoi scegliere il vault di Obsidian e continuare a usare gli stessi file. L’editor salva automaticamente sul Mac anche senza rete. Funzionano in locale anche ricerca, anteprima, collegamenti, allegati, cestino e versioni. Il pannello **Backup** permette di creare una copia locale su richiesta.
+
+Apri i file dall’albero o con **⌘K**, poi passa da una nota all’altra nella barra delle schede. Il pulsante in alto a sinistra richiude l’albero per lasciare più spazio alla nota.
+
+Per compilare l’app servono Node.js 22 o superiore (il binario ufficiale per macOS), Rust stabile e gli strumenti da riga di comando di Xcode.
+
+```bash
+npm run desktop:build
+```
+
+Apri `src-tauri/target/release/bundle/macos/Tommi Brain.app` e seleziona la cartella delle note. L’app include il runtime necessario. Per lo sviluppo usa `npm run desktop:dev`.
+
+### Collegare il cloud
+
+1. Aggiorna il server Brain sulla VPS a una versione che contiene gli endpoint di sincronizzazione. Configura `BRAIN_API_TOKEN` in `.env` con un token di almeno 32 caratteri e riavvia il servizio.
+2. Nell’app Mac apri **Sincronizzazione**, inserisci l’URL HTTPS del server (per esempio `https://brain.produceavalue.com`) e il token, quindi premi **Salva connessione**. Il token viene salvato nel Portachiavi di macOS.
+3. Brain unisce i file locali e quelli del server al primo collegamento. In seguito sincronizza a ogni salvataggio e periodicamente finché l’app è in esecuzione. Quando la connessione torna disponibile, l’app riprende automaticamente.
+
+Se lo stesso file è cambiato da entrambe le parti, il percorso originale riceve la versione cloud e la versione Mac viene salvata accanto come `(conflitto Mac …)` su entrambe le copie. Se una parte elimina un file che l’altra ha modificato, Brain conserva la versione modificata. Le cancellazioni sincronizzate mettono i file nel cestino. I nomi che differiscono solo per maiuscole o normalizzazione Unicode, oppure che identificano sia un file sia una cartella, vengono segnalati nel pannello per la risoluzione manuale.
+
+La sincronizzazione include file e cartelle visibili fino a 25 MB per file. La cartella `.obsidian`, i metadati locali di Brain (incluse cronologia, modelli e cestino) e i link simbolici restano locali.
 
 ## Limiti attuali
 

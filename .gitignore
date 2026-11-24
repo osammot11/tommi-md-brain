@@ -4,3 +4,6 @@ data-backups/
 .env
 .DS_Store
 coverage/
+/src-tauri/binaries/
+/src-tauri/gen/
+/src-tauri/target/

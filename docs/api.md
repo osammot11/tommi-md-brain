@@ -9,6 +9,7 @@ Autenticazione per client API esterni: imposta `BRAIN_API_TOKEN` (almeno 32 cara
 | Metodo | Endpoint | Scopo |
 | --- | --- | --- |
 | GET | `/api/tree` | Albero delle cartelle |
+| GET | `/api/tree?files=1` | Albero delle cartelle e lista dei file per navigazione e apertura rapida |
 | GET | `/api/trash` | Elementi nel cestino |
 | POST | `/api/trash/restore` | Ripristina: `{ "id": "..." }` |
 | GET | `/api/versions?path=Nota.md` | Versioni precedenti |
@@ -31,5 +32,19 @@ Autenticazione per client API esterni: imposta `BRAIN_API_TOKEN` (almeno 32 cara
 | DELETE | `/api/items` | Sposta nel cestino file/cartella: `{ "path": "..." }` |
 
 `PUT /api/file` restituisce HTTP 409 se `modifiedAt` non corrisponde alla versione sul disco. Creazione, caricamento e spostamento restituiscono 409 se la destinazione esiste già. L’upload è limitato a 25 MB, l’editor a 2 MB per file.
+
+## Sincronizzazione desktop
+
+Gli endpoint usano la stessa autenticazione API descritta sopra. L’app Mac usa il token Bearer.
+
+| Metodo | Endpoint | Scopo |
+| --- | --- | --- |
+| GET | `/api/sync` | Indice con versione del protocollo, ID persistente dell’archivio e voci con tipo, percorso e SHA-256 per i file trasferibili |
+| GET | `/api/sync/item?path=Nota.md` | Scarica i byte del file con `If-Match: "<sha256>"` |
+| PUT | `/api/sync/item?path=Nota.md&type=file` | Scrive il corpo binario con `If-None-Match: *` per una creazione o `If-Match: "<sha256>"` per una sostituzione |
+| PUT | `/api/sync/item?path=Cartella&type=folder` | Crea una cartella con `If-None-Match: *` e corpo vuoto |
+| DELETE | `/api/sync/item?path=...` | Sposta un file nel cestino con `If-Match: "<sha256>"` o rimuove una cartella vuota con `If-Match: "folder"` |
+
+Il server restituisce 409 se la revisione attesa è cambiata e 428 se manca la precondizione. Una cartella con altri elementi sul disco, inclusi eventuali file nascosti, rimane al suo posto e restituisce 409.
 
 Il server MCP è documentato in [`mcp-chatgpt.md`](mcp-chatgpt.md). Le operazioni distruttive espongono annotazioni MCP affinché il client possa richiedere conferma; il server verifica sempre credenziali e permessi.

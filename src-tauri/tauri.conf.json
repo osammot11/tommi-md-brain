@@ -1,0 +1,52 @@
+{
+  "productName": "Tommi Brain",
+  "identifier": "com.produceavalue.tommi-brain",
+  "build": {
+    "frontendDist": "../public",
+    "beforeDevCommand": "node scripts/prepare-desktop.js",
+    "beforeBuildCommand": "node scripts/prepare-desktop.js"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Tommi Brain",
+        "create": false,
+        "width": 1200,
+        "height": 820,
+        "minWidth": 640,
+        "minHeight": 480,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 16, "y": 19 },
+        "backgroundColor": "#f3f3eb",
+        "dragDropEnabled": false,
+        "backgroundThrottling": "disabled"
+      }
+    ],
+    "security": {
+      "capabilities": [{
+        "identifier": "window-drag",
+        "windows": ["main"],
+        "permissions": ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"]
+      }],
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' blob: data:; frame-src blob:; style-src 'self'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/icon.png"
+    ],
+    "macOS": {
+      "signingIdentity": "-",
+      "files": {
+        "MacOS/brain-node": "binaries/brain-node"
+      }
+    }
+  }
+}
