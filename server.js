@@ -207,7 +207,9 @@ async function makeBackup(force = false) {
   const backupId = new Date().toISOString().replaceAll(':', '-').replaceAll('.', '-');
   const temp = join(backupRoot, `.partial-${backupId}`);
   try {
-    await fs.cp(root, temp, { recursive: true, errorOnExist: true, force: false });
+    // L'indice RAG è un dato derivato e ricostruibile: copiarlo mentre è aperto darebbe una copia incoerente.
+    const ragDir = resolve(process.env.BRAIN_RAG_DIR || join(systemDir, 'rag'));
+    await fs.cp(root, temp, { recursive: true, errorOnExist: true, force: false, filter: source => source !== ragDir && !source.startsWith(ragDir + sep) });
     await fs.rename(temp, join(backupRoot, backupId));
     lastBackup = backupId;
     const after = (await fs.readdir(backupRoot)).filter(name => /^\d{4}-\d{2}-\d{2}T/.test(name)).sort().reverse();
@@ -266,6 +268,11 @@ async function api(req, res, url) {
   }
   if (url.pathname === '/api/session' && req.method === 'GET') return send(res, 200, { authenticated: authorized(req) });
   if (!authorized(req)) throw error(401, 'Accesso richiesto');
+  if (url.pathname === '/api/semantic-search' || url.pathname.startsWith('/api/rag/')) {
+    if (!rag) throw error(404, 'Ricerca semantica non attiva: imposta BRAIN_RAG_ENABLED=1');
+    if (await rag.handle(req, res, url, send) !== false) return;
+    throw error(404, 'Operazione non trovata');
+  }
   if (url.pathname === '/api/sync' || url.pathname === '/api/sync/item') {
     return syncApi(req, res, url, syncStore, send);
   }
@@ -492,7 +499,13 @@ const syncStore = createSyncStore({
 const syncDesktop = desktop
   ? (await import('./desktop-sync.js')).createDesktopSync({ store: syncStore, systemDir, cleanPath, exclusive })
   : null;
-const mcp = desktop ? null : (await import('./mcp.js')).createMcpHandler({ port, password, secret, apiToken, oauthStatePath: join(systemDir, 'oauth-refresh-used.json'), publicUrl: process.env.BRAIN_PUBLIC_URL || 'https://brain.produceavalue.com' });
+// Ricerca semantica e ibrida opzionale: un errore di avvio non deve compromettere il resto di Brain.
+let rag = null;
+if (!desktop && process.env.BRAIN_RAG_ENABLED === '1') {
+  try { rag = await (await import('./rag/service.js')).createRagService({ root }); }
+  catch (e) { console.error('Ricerca semantica disattivata:', e.message); }
+}
+const mcp = desktop ? null : (await import('./mcp.js')).createMcpHandler({ port, password, secret, apiToken, oauthStatePath: join(systemDir, 'oauth-refresh-used.json'), publicUrl: process.env.BRAIN_PUBLIC_URL || 'https://brain.produceavalue.com', semanticSearch: !!rag });
 if (!desktop) {
   makeBackup().catch(e => console.error('Backup automatico non riuscito:', e));
   setInterval(() => makeBackup().catch(e => console.error('Backup automatico non riuscito:', e)), 60 * 60 * 1000).unref();
@@ -503,10 +516,13 @@ const server = createServer(async (req, res) => {
     if (url.pathname !== '/mcp') checkOrigin(req);
     if (mcp && await mcp.handle(req, res, url) !== false) return;
     if (url.pathname.startsWith('/api/')) {
-      const serial = url.pathname !== '/api/desktop/sync' &&
+      const readOnly = url.pathname === '/api/semantic-search' || url.pathname.startsWith('/api/rag/');
+      const serial = url.pathname !== '/api/desktop/sync' && !readOnly &&
         (url.pathname.startsWith('/api/sync') || !['GET', 'HEAD'].includes(req.method));
       if (serial && authorized(req)) await exclusive(() => api(req, res, url));
       else await api(req, res, url);
+      // Qualsiasi scrittura riuscita (interfaccia, MCP, sincronizzazione desktop) programma una riconciliazione dell'indice.
+      if (rag && !readOnly && !['GET', 'HEAD'].includes(req.method) && res.statusCode < 400) rag.changed();
     } else if (!desktop) await staticFile(req, res, url);
     else throw error(404, 'Pagina non trovata');
   } catch (e) {

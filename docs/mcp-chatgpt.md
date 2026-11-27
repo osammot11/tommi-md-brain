@@ -36,8 +36,10 @@ Puoi provare in una nuova chat: “Mostrami le cartelle del mio Brain”, “Cer
 
 | Lettura | Scrittura |
 | --- | --- |
-| `get_profile`, `list_folders`, `list_items`, `search_files`, `read_file`, `get_links` | `create_folder`, `create_note`, `update_note`, `move_item` |
+| `get_profile`, `list_folders`, `list_items`, `search_files`, `read_file`, `get_links`, `semantic_search`* | `create_folder`, `create_note`, `update_note`, `move_item` |
 | `list_trash`, `list_versions`, `read_version` | `delete_item`, `restore_item`, `restore_version` |
+
+\* `semantic_search` compare solo con `BRAIN_RAG_ENABLED=1`: ricerca ibrida per significato e parole chiave nelle cartelle abilitate, con riferimenti `path` e `start` per `read_file` ([guida](rag.md)).
 
 `read_file` restituisce fino a 12.000 caratteri per chiamata per impostazione predefinita e può leggere sezioni successive con `start` e `max_chars`. Gli allegati binari restano gestiti dall’interfaccia web; via MCP si vedono nell’elenco dei file ma non si caricano o scaricano.
 

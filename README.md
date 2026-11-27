@@ -13,6 +13,7 @@ Un archivio personale self-hosted per cartelle, note Markdown e allegati. I dati
 - Proprietà `tags`, `stato` e `data` nel frontmatter YAML, più modelli predefiniti e modelli creati dalle proprie note.
 - Accesso con password, cookie di sessione e token opzionale per client server-to-server.
 - API HTTP separata dall’interfaccia e server MCP remoto integrato con OAuth per ChatGPT e Claude.
+- Ricerca semantica e ibrida opzionale (BM25 + embedding, Reciprocal Rank Fusion) sulle cartelle abilitate, con lo strumento MCP `semantic_search` per un flusso Hybrid Agentic RAG. L’indice è un file SQLite derivato e ricostruibile; i Markdown restano la fonte di verità. Vedi la [guida alla ricerca semantica](docs/rag.md).
 
 Per creare una sottocartella, apri la cartella padre e premi **Sottocartella**. Puoi ripetere l’operazione a qualsiasi livello; le sottocartelle appaiono anche nell’albero laterale. Il click destro su un file o una cartella apre le azioni contestuali; il pulsante accanto a **CARTELLE** chiude tutti i rami dell’albero e i triangoli aprono o chiudono i singoli rami. Su dispositivi touch puoi usare il pulsante `···` nell’elenco dei file.
 
@@ -82,7 +83,7 @@ La sincronizzazione include file e cartelle visibili fino a 25 MB per file. La c
 - I link a immagini incorporate funzionano per gli allegati locali; le immagini remote non vengono caricate.
 - Il cestino non viene svuotato automaticamente. Le versioni sono limitate alle ultime 50 per percorso. I backup locali non sostituiscono una copia fuori dalla VPS.
 - Un solo utente, una sola password. Non ci sono permessi o condivisione tra utenti.
-- La ricerca legge i file di testo sul disco; per archivi molto grandi servirà un indice.
+- La ricerca `search_files` legge i file di testo sul disco; per le cartelle abilitate è disponibile l’indice semantico e full-text descritto in [docs/rag.md](docs/rag.md).
 
 ## Verifica
 

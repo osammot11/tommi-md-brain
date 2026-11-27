@@ -1,0 +1,350 @@
+{
+ "description": "Benchmark Sabri Suby. Fonti attese definite dall'agente PRIMA di qualsiasi esecuzione, a partire da titoli e contenuti delle note; da verificare manualmente. Rilevanza valutata a livello di documento.",
+ "curation": "agent-curated, pending manual verification",
+ "folder": "Sabri Suby",
+ "queries": [
+  {
+   "id": "c01",
+   "category": "concettuale",
+   "lang": "it",
+   "query": "Perché bisogna catturare l'attenzione prima di cercare di persuadere?",
+   "expected": [
+    "Sabri Suby/00 - CORE PRINCIPLES/Attention Before Persuasion.md",
+    "Sabri Suby/05 - ADVERTISING/Hyper-Dopamine Ad.md"
+   ]
+  },
+  {
+   "id": "c02",
+   "category": "concettuale",
+   "lang": "it",
+   "query": "Le prove devono essere più forti delle promesse",
+   "expected": [
+    "Sabri Suby/00 - CORE PRINCIPLES/Proof Must Be Louder Than Claims.md",
+    "Sabri Suby/04 - COPYWRITING/Proof Capture and Reuse System.md"
+   ]
+  },
+  {
+   "id": "c03",
+   "category": "concettuale",
+   "lang": "it",
+   "query": "Vendere il risultato invece del prodotto",
+   "expected": [
+    "Sabri Suby/00 - CORE PRINCIPLES/Sell the Outcome Not the Product.md",
+    "Sabri Suby/04 - COPYWRITING/Features to Benefits.md"
+   ]
+  },
+  {
+   "id": "c04",
+   "category": "concettuale",
+   "lang": "en",
+   "query": "How should I position a premium product priced well above competitors?",
+   "expected": [
+    "Sabri Suby/02 - POSITIONING/Premium Positioning.md",
+    "Sabri Suby/20 - CASE STUDIES/CASE STUDY - Hastens.md"
+   ]
+  },
+  {
+   "id": "c05",
+   "category": "concettuale",
+   "lang": "it",
+   "query": "Come rendere il prodotto diverso creando un meccanismo unico",
+   "expected": [
+    "Sabri Suby/02 - POSITIONING/Unique Mechanism.md",
+    "Sabri Suby/02 - POSITIONING/Weaponize the Category.md"
+   ]
+  },
+  {
+   "id": "x01",
+   "category": "italiano su inglese",
+   "lang": "it",
+   "query": "Come si costruisce un'offerta talmente buona che il cliente si sente stupido a dire di no?",
+   "expected": [
+    "Sabri Suby/03 - OFFER/Godfather Offer.md",
+    "Sabri Suby/10 - SOPs/SOP - Create a Godfather Offer.md",
+    "Sabri Suby/90 - SOURCES/SOURCE - Godfather Offer.md"
+   ]
+  },
+  {
+   "id": "x02",
+   "category": "italiano su inglese",
+   "lang": "it",
+   "query": "Inversione del rischio e garanzie per ridurre la paura di comprare",
+   "expected": [
+    "Sabri Suby/03 - OFFER/Risk Reversal.md"
+   ]
+  },
+  {
+   "id": "x03",
+   "category": "italiano su inglese",
+   "lang": "it",
+   "query": "Scarsità e urgenza oneste senza mentire",
+   "expected": [
+    "Sabri Suby/03 - OFFER/Honest Scarcity and Urgency.md"
+   ]
+  },
+  {
+   "id": "x04",
+   "category": "italiano su inglese",
+   "lang": "it",
+   "query": "Cosa fare quando una pubblicità Meta smette di funzionare e si stanca?",
+   "expected": [
+    "Sabri Suby/05 - ADVERTISING/Creative Fatigue Diagnosis and Refresh.md",
+    "Sabri Suby/10 - SOPs/SOP - Diagnose and Refresh a Fatiguing Meta Ad.md"
+   ]
+  },
+  {
+   "id": "x05",
+   "category": "italiano su inglese",
+   "lang": "it",
+   "query": "Come scrivere un pitch di presentazione da trenta secondi",
+   "expected": [
+    "Sabri Suby/10 - SOPs/SOP - Craft and Deliver an Elevator Pitch.md",
+    "Sabri Suby/90 - SOURCES/SOURCE - How to Craft The Perfect Elevator Pitch.md"
+   ]
+  },
+  {
+   "id": "x06",
+   "category": "italiano su inglese",
+   "lang": "it",
+   "query": "Negoziare con calma ed essere pronti ad andarsene",
+   "expected": [
+    "Sabri Suby/07 - SALES/Calm Negotiation and Walk-Away Power.md",
+    "Sabri Suby/10 - SOPs/SOP - Prepare and Run a Negotiation.md"
+   ]
+  },
+  {
+   "id": "t01",
+   "category": "terminologia",
+   "lang": "en",
+   "query": "HVCO",
+   "expected": [
+    "Sabri Suby/06 - FUNNELS & LANDING PAGES/HVCO Funnel.md",
+    "Sabri Suby/03 - OFFER/High-Value Content Offer.md",
+    "Sabri Suby/10 - SOPs/SOP - Build an HVCO Funnel.md"
+   ]
+  },
+  {
+   "id": "t02",
+   "category": "terminologia",
+   "lang": "en",
+   "query": "Coliseum keywords",
+   "expected": [
+    "Sabri Suby/05 - ADVERTISING/Coliseum Keywords.md"
+   ]
+  },
+  {
+   "id": "t03",
+   "category": "terminologia",
+   "lang": "en",
+   "query": "slippery lead-in copy",
+   "expected": [
+    "Sabri Suby/04 - COPYWRITING/Slippery Lead-In.md"
+   ]
+  },
+  {
+   "id": "t04",
+   "category": "terminologia",
+   "lang": "en",
+   "query": "dog whistle copy",
+   "expected": [
+    "Sabri Suby/04 - COPYWRITING/Dog Whistle Copy.md"
+   ]
+  },
+  {
+   "id": "t05",
+   "category": "terminologia",
+   "lang": "en",
+   "query": "search campaign bonsai",
+   "expected": [
+    "Sabri Suby/05 - ADVERTISING/Search Campaign Bonsai.md"
+   ]
+  },
+  {
+   "id": "n01",
+   "category": "numeri e formule",
+   "lang": "it",
+   "query": "Quale percentuale del mercato è pronta a comprare subito?",
+   "expected": [
+    "Sabri Suby/01 - MARKET INTELLIGENCE/Market Awareness.md",
+    "Sabri Suby/06 - FUNNELS & LANDING PAGES/HVCO Funnel.md"
+   ]
+  },
+  {
+   "id": "n02",
+   "category": "numeri e formule",
+   "lang": "it",
+   "query": "Quanto velocemente bisogna richiamare un lead appena arriva?",
+   "expected": [
+    "Sabri Suby/08 - FOLLOW-UP & NURTURE/Speed to Lead.md",
+    "Sabri Suby/08 - FOLLOW-UP & NURTURE/Follow Up Like a Madman.md"
+   ]
+  },
+  {
+   "id": "n03",
+   "category": "numeri e formule",
+   "lang": "it",
+   "query": "Le nove ottimizzazioni per le campagne Google Search",
+   "expected": [
+    "Sabri Suby/05 - ADVERTISING/Google Search Nine-Hack Optimization.md",
+    "Sabri Suby/10 - SOPs/SOP - Audit and Scale Google Search with Nine Hacks.md"
+   ]
+  },
+  {
+   "id": "n04",
+   "category": "numeri e formule",
+   "lang": "it",
+   "query": "Quali sono i 17 passi di una pagina di vendita?",
+   "expected": [
+    "Sabri Suby/06 - FUNNELS & LANDING PAGES/17-Step Sales Page.md",
+    "Sabri Suby/10 - SOPs/SOP - Build a 17-Step Sales Page.md"
+   ]
+  },
+  {
+   "id": "n05",
+   "category": "numeri e formule",
+   "lang": "it",
+   "query": "Metriche economiche da conoscere a memoria oltre al ROAS",
+   "expected": [
+    "Sabri Suby/09 - ECONOMICS & SCALING/Business Economics over Platform ROAS.md",
+    "Sabri Suby/09 - ECONOMICS & SCALING/Know Your Numbers Cold.md",
+    "Sabri Suby/09 - ECONOMICS & SCALING/Universal Metrics.md"
+   ]
+  },
+  {
+   "id": "m01",
+   "category": "multi-fonte",
+   "lang": "it",
+   "query": "Strategia completa per scalare Meta Ads con budget basso dopo Andromeda",
+   "expected": [
+    "Sabri Suby/05 - ADVERTISING/Low-Budget Meta Ads Client Acquisition.md",
+    "Sabri Suby/90 - SOURCES/SOURCE - How to Scale Facebook Ads on a Low Budget (Post-Andromeda).md",
+    "Sabri Suby/05 - ADVERTISING/Meta Ads Four-Stage Scaling.md"
+   ]
+  },
+  {
+   "id": "m02",
+   "category": "multi-fonte",
+   "lang": "it",
+   "query": "Come gestire il follow-up dei lead fino alla vendita",
+   "expected": [
+    "Sabri Suby/08 - FOLLOW-UP & NURTURE/Follow Up Like a Madman.md",
+    "Sabri Suby/10 - SOPs/SOP - Create a Follow-Up Sequence.md",
+    "Sabri Suby/08 - FOLLOW-UP & NURTURE/Speed to Lead.md"
+   ]
+  },
+  {
+   "id": "m03",
+   "category": "multi-fonte",
+   "lang": "it",
+   "query": "Quale funnel scegliere in base al tipo di vendita e al prezzo",
+   "expected": [
+    "Sabri Suby/06 - FUNNELS & LANDING PAGES/Funnel Selection by Sales Motion.md",
+    "Sabri Suby/10 - SOPs/SOP - Select and Diagnose a Client Acquisition Funnel.md",
+    "Sabri Suby/06 - FUNNELS & LANDING PAGES/Lead Generation Funnel Ladder.md"
+   ]
+  },
+  {
+   "id": "m04",
+   "category": "multi-fonte",
+   "lang": "it",
+   "query": "Come gestire le obiezioni durante una chiamata di vendita",
+   "expected": [
+    "Sabri Suby/07 - SALES/Objection Aikido.md",
+    "Sabri Suby/07 - SALES/Silent Objection.md",
+    "Sabri Suby/10 - SOPs/SOP - Run a Diagnostic Sales Call.md"
+   ]
+  },
+  {
+   "id": "s01",
+   "category": "case study",
+   "lang": "it",
+   "query": "Caso studio delle padelle HexClad",
+   "expected": [
+    "Sabri Suby/20 - CASE STUDIES/CASE STUDY - HexClad.md",
+    "Sabri Suby/90 - SOURCES/SOURCE - HexClad Breakdown.md"
+   ]
+  },
+  {
+   "id": "s02",
+   "category": "case study",
+   "lang": "it",
+   "query": "Analisi del marchio di letti di lusso svedese",
+   "expected": [
+    "Sabri Suby/20 - CASE STUDIES/CASE STUDY - Hastens.md",
+    "Sabri Suby/90 - SOURCES/SOURCE - Hastens Breakdown.md"
+   ]
+  },
+  {
+   "id": "s03",
+   "category": "case study",
+   "lang": "en",
+   "query": "Freya Brandhouse trust ecosystem",
+   "expected": [
+    "Sabri Suby/20 - CASE STUDIES/CASE STUDY - Freya Brandhouse Trust Ecosystem.md",
+    "Sabri Suby/90 - SOURCES/SOURCE - Trust Engineering Brandhouse Breakdown -ICL-axeBQY.md"
+   ]
+  },
+  {
+   "id": "s04",
+   "category": "case study",
+   "lang": "it",
+   "query": "Le prime chiamate di vendita fatte dal ragazzo di sedici anni",
+   "expected": [
+    "Sabri Suby/20 - CASE STUDIES/CASE STUDY - Lana First Sales Calls.md",
+    "Sabri Suby/07 - SALES/Eight Sales Tactics Taught to Lana.md",
+    "Sabri Suby/90 - SOURCES/SOURCE - I Taught a 16-Year Old How To Make $1,000,000.md"
+   ]
+  },
+  {
+   "id": "p01",
+   "category": "framework e procedure",
+   "lang": "it",
+   "query": "Procedura per costruire una strategia HALO",
+   "expected": [
+    "Sabri Suby/10 - SOPs/SOP - Build a HALO Strategy.md",
+    "Sabri Suby/01 - MARKET INTELLIGENCE/Halo Strategy.md"
+   ]
+  },
+  {
+   "id": "p02",
+   "category": "framework e procedure",
+   "lang": "it",
+   "query": "Come validare una VSL prima di investire nella produzione",
+   "expected": [
+    "Sabri Suby/06 - FUNNELS & LANDING PAGES/VSL Validation Ladder.md",
+    "Sabri Suby/10 - SOPs/SOP - Build and Validate a VSL.md",
+    "Sabri Suby/90 - SOURCES/SOURCE - How To Build a 200m VSL Full Guide.md"
+   ]
+  },
+  {
+   "id": "p03",
+   "category": "framework e procedure",
+   "lang": "it",
+   "query": "Passi per scrivere annunci Meta efficaci",
+   "expected": [
+    "Sabri Suby/10 - SOPs/SOP - Write Meta Ads.md",
+    "Sabri Suby/05 - ADVERTISING/Sell the Click.md"
+   ]
+  },
+  {
+   "id": "p04",
+   "category": "framework e procedure",
+   "lang": "it",
+   "query": "Come lanciare una landing page minima per testare un'idea",
+   "expected": [
+    "Sabri Suby/06 - FUNNELS & LANDING PAGES/Minimum Viable Landing Page.md",
+    "Sabri Suby/10 - SOPs/SOP - Launch a Minimum Viable Landing Page.md"
+   ]
+  },
+  {
+   "id": "p05",
+   "category": "framework e procedure",
+   "lang": "it",
+   "query": "Struttura di una pagina prodotto ecommerce lunga",
+   "expected": [
+    "Sabri Suby/06 - FUNNELS & LANDING PAGES/Long-Form E-commerce Product Page.md",
+    "Sabri Suby/10 - SOPs/SOP - Build a Six-Step E-commerce Funnel.md"
+   ]
+  }
+ ]
+}
