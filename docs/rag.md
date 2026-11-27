@@ -114,6 +114,7 @@ npm run rag -- update --folder "Sabri Suby/10 - SOPs" --confirm-spend
 npm run rag -- index --confirm-spend       # rielabora tutti i documenti (gli embedding in cache non si ripagano)
 npm run rag -- verify                      # coerenza file ↔ indice, FTS, dimensioni, integrità SQLite
 npm run rag -- search "come costruire un'offerta irresistibile" --mode hybrid --context 1
+npm run rag -- search "offerta irresistibile" --category source,canonical,sop   # escludi output, legacy, report
 npm run rag -- bench --out bench.json      # benchmark existing / keyword / semantic / hybrid
 npm run rag -- bench --modes semantic,hybrid --weights 0,0.1,0.2,0.3,0.5,1   # confronto dei pesi keyword (nessuna chiamata in più)
 npm run rag -- gc                          # elimina i vettori non più referenziati

@@ -42,6 +42,7 @@ const usage = `Uso: node rag/cli.js <comando> [opzioni]
   drop-index <chiave>            Elimina un indice non attivo
   gc                             Elimina gli embedding non più referenziati
   search "<query>" [--mode M] [--folder F] [--limit N] [--context N] [--max-tokens N]
+                 [--category source,canonical,sop,...] [--doc-type T] [--status S] [--tags a,b]
   bench [--file F] [--k N] [--modes existing,keyword,semantic,hybrid] [--out F]
 Opzioni comuni: --no-embed, --confirm-spend, --json, --quiet`;
 
@@ -205,7 +206,12 @@ async function main() {
       case 'search': {
         const searcher = createSearcher({ config, store });
         const query = args._.slice(1).join(' ');
-        const result = await searcher.search({ query, mode: args.mode, folder: args.folder, limit: args.limit, include_context: args.context ? Number(args.context) : 0, max_total_tokens: args['max-tokens'] });
+        // Filtri sui metadati, come metadata_filters dello strumento MCP; valori multipli separati da virgola.
+        const csv = value => (typeof value === 'string' ? value.split(',').map(v => v.trim()).filter(Boolean) : undefined);
+        const metadata_filters = Object.fromEntries(Object.entries({
+          category: csv(args.category), doc_type: csv(args['doc-type']), status: csv(args.status), tags: csv(args.tags)
+        }).filter(([, v]) => v?.length));
+        const result = await searcher.search({ query, mode: args.mode, folder: args.folder, limit: args.limit, include_context: args.context ? Number(args.context) : 0, max_total_tokens: args['max-tokens'], metadata_filters });
         if (args.json) return print(result, args);
         console.log(`mode=${result.mode_used} index=${result.index.key} ${result.took_ms} ms ~${result.estimated_tokens} token`);
         for (const n of result.notices) console.log(`! ${n}`);
