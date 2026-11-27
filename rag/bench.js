@@ -58,6 +58,9 @@ export async function runBenchmark({ config, store, args = {} }) {
   const dataset = JSON.parse(await fs.readFile(file, 'utf8'));
   const k = Number(args.k || 5);
   const modes = String(args.modes || 'existing,keyword,semantic,hybrid').split(',');
+  // Confronto dei pesi della parte keyword nell'ibrida: l'embedding della query è in cache,
+  // quindi ogni peso aggiuntivo non costa altre chiamate al provider.
+  const weights = args.weights === undefined ? [] : String(args.weights).split(',').map(Number).filter(w => Number.isFinite(w) && w >= 0);
   const searcher = createSearcher({ config, store });
   const rows = [];
   for (const item of dataset.queries) {
@@ -81,11 +84,18 @@ export async function runBenchmark({ config, store, args = {} }) {
       const ms = performance.now() - started;
       row.modes[mode] = { mode_used: modeUsed, ranked: ranked.slice(0, 10), ms: Math.round(ms), tokens, ...metrics(ranked, item.expected, k), notices };
     }
+    for (const weight of weights) {
+      const started = performance.now();
+      const result = await searcher.search({ query: item.query, mode: 'hybrid', folder: dataset.folder, limit: 10, per_document: 1, max_total_tokens: 20_000 }, { keywordWeight: weight });
+      const ranked = result.results.map(r => r.path);
+      row.modes[`hybrid@${weight}`] = { mode_used: result.mode_used === 'hybrid' ? `hybrid@${weight}` : result.mode_used, ranked: ranked.slice(0, 10), ms: Math.round(performance.now() - started), tokens: result.estimated_tokens, ...metrics(ranked, item.expected, k), notices: result.notices };
+    }
     rows.push(row);
   }
-  const summarize = list => Object.fromEntries(modes.map(mode => {
+  const allModes = [...modes, ...weights.map(w => `hybrid@${w}`)];
+  const summarize = list => Object.fromEntries(allModes.map(mode => {
     const values = list.map(r => r.modes[mode]);
-    const degraded = values.filter(v => v.mode_used !== mode && mode !== 'existing').length;
+    const degraded = values.filter(v => v.mode_used !== mode && mode !== 'existing' && !(mode === 'hybrid' && v.mode_used === 'hybrid')).length;
     return [mode, {
       [`precision@${k}`]: round(mean(values.map(v => v.precision))),
       [`recall@${k}`]: round(mean(values.map(v => v.recall))),
@@ -103,9 +113,13 @@ export async function runBenchmark({ config, store, args = {} }) {
     index: store.activeIndex()?.key || null,
     evaluation: 'automatica: confronto con le fonti attese del dataset; nessuna verifica manuale dei risultati',
     summary: summarize(rows),
+    keyword_weight: config.search.keywordWeight,
     by_category: Object.fromEntries(categories.map(c => [c, summarize(rows.filter(r => r.category === c))])),
     details: rows
   };
   if (args.out) await fs.writeFile(args.out, JSON.stringify(report, null, 2));
-  return args.details ? report : { ...report, details: undefined };
+  if (args.details) return report;
+  // Uscita compatta: per categoria solo recall@k e MRR, una riga per modalità.
+  const compact = Object.fromEntries(Object.entries(report.by_category).map(([c, s]) => [c, Object.fromEntries(Object.entries(s).map(([m, v]) => [m, `recall ${v[`recall@${k}`]} · MRR ${v['MRR@10']}`]))]));
+  return { ...report, by_category: compact, details: undefined };
 }

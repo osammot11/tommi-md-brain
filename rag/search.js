@@ -161,7 +161,8 @@ export function createSearcher({ config, store, providerDeps = {} }) {
     return top.sort((a, b) => b.score - a.score);
   }
 
-  async function search(input) {
+  // options.keywordWeight / options.semanticWeight servono al benchmark per confrontare pesi diversi.
+  async function search(input, options = {}) {
     const started = performance.now();
     const params = parseParams(input);
     const index = store.activeIndex();
@@ -188,10 +189,13 @@ export function createSearcher({ config, store, providerDeps = {} }) {
 
     const fused = new Map();
     const k = config.search.rrfK;
-    semantic.forEach((r, i) => fused.set(r.id, { id: r.id, rrf: 1 / (k + i + 1), semantic_rank: i + 1, cosine: Number(r.score.toFixed(4)) }));
+    const ws = options.semanticWeight ?? config.search.semanticWeight;
+    // Senza risultati semantici la classifica keyword resta invariata qualunque sia il peso.
+    const wk = semantic.length ? (options.keywordWeight ?? config.search.keywordWeight) : 1;
+    semantic.forEach((r, i) => fused.set(r.id, { id: r.id, rrf: ws / (k + i + 1), semantic_rank: i + 1, cosine: Number(r.score.toFixed(4)) }));
     keyword.forEach((r, i) => {
       const entry = fused.get(r.id) || { id: r.id, rrf: 0 };
-      entry.rrf += 1 / (k + i + 1);
+      entry.rrf += wk / (k + i + 1);
       entry.keyword_rank = i + 1;
       fused.set(r.id, entry);
     });
@@ -252,6 +256,7 @@ export function createSearcher({ config, store, providerDeps = {} }) {
       query: params.query,
       mode: params.mode,
       mode_used: modeUsed,
+      ...(modeUsed === 'hybrid' ? { fusion: { semantic_weight: ws, keyword_weight: wk, k } } : {}),
       index: { key: index.key, provider: index.provider, model: index.model, dimensions: index.dimensions, model_version: index.model_version },
       notices,
       results,
