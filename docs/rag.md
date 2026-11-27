@@ -153,12 +153,16 @@ Le fonti attese sono state definite dall’agente prima di qualsiasi esecuzione,
 
 | Modalità | precision@5 | recall@5 | hit@5 | MRR@10 | Zero risultati | Latenza media | Token medi |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Ricerca testuale esistente (`search_files`) | 0,024 | 0,088 | 0,088 | 0,057 | 28/34 | 261 ms | 151 |
-| Keyword BM25 (FTS5) | 0,118 | 0,328 | 0,441 | 0,313 | 0/34 | 3 ms | 3.582 |
-| Semantica | *da eseguire dopo l’indicizzazione reale* | | | | | | |
-| Ibrida (RRF) | *da eseguire dopo l’indicizzazione reale* | | | | | | |
+| Ricerca testuale esistente (`search_files`) | 0,024 | 0,088 | 0,088 | 0,057 | 28/34 | 994 ms | 151 |
+| Keyword BM25 (FTS5) | 0,118 | 0,328 | 0,441 | 0,313 | 0/34 | 266 ms | 3.600 |
+| Semantica | **0,276** | **0,701** | **0,853** | **0,699** | 0/34 | 348 ms | 3.679 |
+| Ibrida (RRF, pesi uguali) | 0,218 | 0,549 | 0,676 | 0,514 | 0/34 | 433 ms | 3.759 |
 
-La ricerca esistente cerca l’intera frase come sottostringa, quindi non trova quasi nulla con domande in linguaggio naturale. BM25 va bene sulla terminologia (recall@5 0,80) ma resta debole sulle domande concettuali (0,00) e in italiano su testi inglesi (0,17): sono i casi che la parte semantica deve coprire. I numeri di semantica e ibrida richiedono l’indicizzazione reale, a pagamento, e non sono stati simulati.
+Eseguito sulla VPS il 2026-11-27 dopo l’indicizzazione reale (2.018 frammenti, 590.692 token di embedding); le latenze includono la chiamata a OpenAI per la query. Recall@5 per categoria (keyword / semantica / ibrida): concettuale 0,00 / 0,50 / 0,30; italiano su inglese 0,17 / 0,83 / 0,42; terminologia 0,80 / 0,93 / 0,93; numeri e formule 0,40 / 0,73 / 0,70; multi-fonte 0,25 / 0,58 / 0,33; case study 0,58 / 0,67 / 0,67; framework e procedure 0,17 / 0,60 / 0,50.
+
+Con pesi uguali in RRF, BM25 debole su domande in linguaggio naturale toglie posizioni alle fonti giuste trovate dalla parte semantica; l’ibrida non supera la semantica in nessuna categoria.
+
+La ricerca esistente cerca l’intera frase come sottostringa, quindi non trova quasi nulla con domande in linguaggio naturale. BM25 va bene sulla terminologia (recall@5 0,80) ma resta debole sulle domande concettuali (0,00) e in italiano su testi inglesi (0,17), che la parte semantica copre.
 
 ## Procedura di indicizzazione reale e deployment
 
