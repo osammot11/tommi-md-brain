@@ -335,7 +335,7 @@ test('ricerca ibrida: RRF, deduplicazione, contesto, filtri e limite di token', 
     assert.ok(small.estimated_tokens <= 400, `token ${small.estimated_tokens}`);
     assert.equal(small.truncated, true);
     // Pesi RRF: con peso keyword 0 l'ibrida segue la classifica semantica.
-    assert.deepEqual(hybrid.fusion, { semantic_weight: 1, keyword_weight: 0.3, k: 60 });
+    assert.deepEqual(hybrid.fusion, { semantic_weight: 1, keyword_weight: 0, k: 60 });
     const q = { query: 'funnel step 7 cold traffic', limit: 10, per_document: 10 };
     const semanticOnly = await searcher.search({ ...q, mode: 'semantic' });
     const zero = await searcher.search({ ...q, mode: 'hybrid' }, { keywordWeight: 0 });

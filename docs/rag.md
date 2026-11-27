@@ -56,7 +56,7 @@ L’app desktop non include il modulo: il server lo carica solo con `BRAIN_RAG_E
 
 **6. Indici e spazi vettoriali separati.** Lo *spazio* è `provider:modello:dimensioni:l2`. L’*indice* aggiunge l’hash della configurazione di chunking e del modello di testo arricchito. La cache degli embedding è condivisa per spazio e per hash del testo, quindi cambiare solo i parametri di chunking riusa i vettori già pagati. La ricerca usa sempre provider e modello registrati nell’indice attivo, non quelli configurati, e scarta i vettori di dimensioni diverse. Vettori di modelli diversi non vengono mai confrontati.
 
-**7. RRF pesata invece della somma dei punteggi.** BM25 e coseno hanno scale incompatibili. RRF combina le classifiche: `peso_semantico/(60 + posizione) + peso_keyword/(60 + posizione)`. Con pesi uguali il benchmark ha mostrato che BM25 spinge in basso le fonti giuste trovate dalla parte semantica, quindi il peso keyword predefinito è 0,3: la corrispondenza esatta rinforza un risultato semantico, ma un risultato solo keyword non scavalca i primi semantici. Il valore si regola con `BRAIN_RAG_KEYWORD_WEIGHT` e si verifica con `bench --weights`. Seguono la deduplicazione per hash del testo, un massimo di 2 frammenti per documento e il taglio al limite di token, verificato sul JSON serializzato. Il server MCP invia lo stesso JSON sia in `content` sia in `structuredContent`, come per gli altri strumenti, quindi un client che legge entrambi riceve fino al doppio dei token.
+**7. RRF pesata invece della somma dei punteggi.** BM25 e coseno hanno scale incompatibili. RRF combina le classifiche: `peso_semantico/(60 + posizione) + peso_keyword/(60 + posizione)`. Sul benchmark Sabri Suby ogni peso keyword maggiore di zero peggiora i risultati: con k = 60 le posizioni semantiche hanno punteggi molto vicini, e anche un rinforzo di 0,1 le rimescola (MRR da 0,70 a 0,61). Il peso keyword predefinito è quindi **0**. La classifica segue la parte semantica e BM25 resta come ripiego automatico quando gli embedding non sono disponibili (chiave assente, limite di spesa, frammenti non ancora elaborati). Per cartelle con molti codici o identificativi esatti il peso si può alzare con `BRAIN_RAG_KEYWORD_WEIGHT`, verificandolo prima con `bench --weights`. Seguono la deduplicazione per hash del testo, un massimo di 2 frammenti per documento e il taglio al limite di token, verificato sul JSON serializzato. Il server MCP invia lo stesso JSON sia in `content` sia in `structuredContent`, come per gli altri strumenti, quindi un client che legge entrambi riceve fino al doppio dei token.
 
 **8. Nessun reranker né chiamate LLM aggiuntive.** Come richiesto, si valuteranno solo se il benchmark sulla ricerca ibrida mostrerà un bisogno concreto.
 
@@ -100,7 +100,7 @@ Aggiungi le variabili a `.env` in locale o a `/etc/tommi-brain.env` sulla VPS.
 | `BRAIN_EMBEDDING_TIMEOUT_MS` / `_RETRIES` | `30000` / `5` | Timeout e tentativi con backoff |
 | `BRAIN_RAG_RECONCILE_MINUTES` | `30` | Riconciliazione periodica tra file e indice |
 | `BRAIN_RAG_DEBOUNCE_SECONDS` | `20` | Attesa dopo una scrittura prima dell’aggiornamento |
-| `BRAIN_RAG_KEYWORD_WEIGHT` / `BRAIN_RAG_SEMANTIC_WEIGHT` | `0.3` / `1` | Pesi della fusione RRF nella modalità ibrida |
+| `BRAIN_RAG_KEYWORD_WEIGHT` / `BRAIN_RAG_SEMANTIC_WEIGHT` | `0` / `1` | Pesi della fusione RRF nella modalità ibrida |
 | `BRAIN_RAG_PER_DOCUMENT`, `BRAIN_RAG_CANDIDATES`, `BRAIN_RAG_RRF_K` | `2`, `50`, `60` | Parametri di ricerca |
 
 ## Comandi
@@ -162,7 +162,20 @@ Le fonti attese sono state definite dall’agente prima di qualsiasi esecuzione,
 
 Eseguito sulla VPS il 2026-11-27 dopo l’indicizzazione reale (2.018 frammenti, 590.692 token di embedding); le latenze includono la chiamata a OpenAI per la query. Recall@5 per categoria (keyword / semantica / ibrida): concettuale 0,00 / 0,50 / 0,30; italiano su inglese 0,17 / 0,83 / 0,42; terminologia 0,80 / 0,93 / 0,93; numeri e formule 0,40 / 0,73 / 0,70; multi-fonte 0,25 / 0,58 / 0,33; case study 0,58 / 0,67 / 0,67; framework e procedure 0,17 / 0,60 / 0,50.
 
-Con pesi uguali in RRF, BM25 debole su domande in linguaggio naturale toglie posizioni alle fonti giuste trovate dalla parte semantica; l’ibrida non supera la semantica in nessuna categoria. Da qui il peso keyword predefinito di 0,3 (decisione 7), da confermare con `bench --weights`.
+Con pesi uguali in RRF, BM25 debole su domande in linguaggio naturale toglie posizioni alle fonti giuste trovate dalla parte semantica; l’ibrida non supera la semantica in nessuna categoria.
+
+Confronto dei pesi keyword nell’ibrida (stessa esecuzione, stessi embedding delle query):
+
+| Peso keyword | hit@5 | recall@5 | MRR@10 |
+| --- | --- | --- | --- |
+| **0 (predefinito)** | **0,853** | **0,701** | **0,703** |
+| 0,1 | 0,853 | 0,701 | 0,613 |
+| 0,2 | 0,794 | 0,642 | 0,568 |
+| 0,3 | 0,765 | 0,613 | 0,562 |
+| 0,5 | 0,765 | 0,588 | 0,541 |
+| 1 | 0,676 | 0,549 | 0,514 |
+
+Il peso keyword non migliora nessuna categoria in modo affidabile (solo variazioni isolate, come MRR su framework con 0,1), e la terminologia resta invariata perché la semantica trova già quei termini. Il dataset non contiene ricerche di codici esatti (per esempio `SS-FB-000002`), dove BM25 potrebbe servire: sarebbe utile aggiungerne prima di cambiare il peso.
 
 La ricerca esistente cerca l’intera frase come sottostringa, quindi non trova quasi nulla con domande in linguaggio naturale. BM25 va bene sulla terminologia (recall@5 0,80) ma resta debole sulle domande concettuali (0,00) e in italiano su testi inglesi (0,17), che la parte semantica copre.
 

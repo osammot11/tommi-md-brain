@@ -82,10 +82,11 @@ export function loadConfig(env = process.env, overrides = {}) {
     queryDailyLimitUsd: number(env.BRAIN_RAG_QUERY_DAILY_LIMIT_USD, 0.05, { min: 0 }),
     search: {
       rrfK: number(env.BRAIN_RAG_RRF_K, 60, { min: 1 }),
-      // Pesi della fusione RRF. Il benchmark su Sabri Suby mostra che BM25, con domande in linguaggio
-      // naturale, spinge in basso le fonti trovate dalla parte semantica: la parola chiave fa da rinforzo.
+      // Pesi della fusione RRF. Sul benchmark Sabri Suby ogni peso keyword > 0 peggiora la classifica
+      // (con k = 60 le posizioni semantiche sono vicine e anche un piccolo rinforzo le rimescola):
+      // con 0 l'ordine è quello semantico e BM25 resta il ripiego quando gli embedding non sono disponibili.
       semanticWeight: number(env.BRAIN_RAG_SEMANTIC_WEIGHT, 1, { min: 0, max: 10 }),
-      keywordWeight: number(env.BRAIN_RAG_KEYWORD_WEIGHT, 0.3, { min: 0, max: 10 }),
+      keywordWeight: number(env.BRAIN_RAG_KEYWORD_WEIGHT, 0, { min: 0, max: 10 }),
       candidates: number(env.BRAIN_RAG_CANDIDATES, 50, { min: 5, max: 500 }),
       perDocument: number(env.BRAIN_RAG_PER_DOCUMENT, 2, { min: 1, max: 10 })
     }
