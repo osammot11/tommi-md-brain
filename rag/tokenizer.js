@@ -21,5 +21,12 @@ export function getTokenizer(encoding = 'cl100k_base') {
   return cache.get(encoding);
 }
 
+// Carica il tokenizer al primo utilizzo: un aggiornamento senza modifiche non lo carica affatto.
+export function lazyTokenizer(encoding = 'cl100k_base') {
+  let real = null;
+  const get = () => (real ||= getTokenizer(encoding));
+  return { encoding, count: text => get().count(text), encode: text => get().encode(text), decode: tokens => get().decode(tokens), get loaded() { return !!real; } };
+}
+
 // Stima economica per il server, dove non carichiamo il tokenizer.
 export const estimateTokens = text => Math.ceil(String(text || '').length / 3.6);

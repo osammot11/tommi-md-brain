@@ -284,6 +284,15 @@ test('indici di modelli diversi coesistono, non si mescolano e si cambiano senza
     assert.notEqual(second.key, first.key);
     assert.equal(second.dimensions, 32);
     assert.equal(store.listIndexes().length, 2);
+    // Un aggiornamento con la vecchia configurazione non riattiva l'indice sostituito e non spende.
+    const stale = countingProvider(config);
+    await writeFile(join(dataDir, 'Notes', 'Later.md'), '# Più tardi\n\nuna nota aggiunta dopo il cambio di modello');
+    const staleRun = await runIndexer({ config, store, tokenizer, provider: stale });
+    assert.equal(store.activeIndex().key, second.key, 'il nuovo indice resta attivo');
+    assert.equal(stale.calls, 0, 'nessun embedding per l\'indice ritirato');
+    assert.match(staleRun.notices.join(' '), /sostituito/);
+    assert.equal(store.getIndex(first.key).status, 'retired');
+    await runIndexer({ config: other, store, tokenizer, provider: countingProvider(other) });
     const searcher = createSearcher({ config: other, store });
     const matrix = searcher.loadMatrix(second);
     assert.equal(matrix.dims, 32, 'solo i vettori dello spazio dell\'indice attivo');
@@ -292,9 +301,9 @@ test('indici di modelli diversi coesistono, non si mescolano e si cambiano senza
     assert.equal(res.index.model, 'mock-other');
 
     // Un provider che restituisce dimensioni diverse viene rifiutato.
-    const wrong = countingProvider(config, { returnDims: 16 });
+    const wrong = countingProvider(other, { returnDims: 16 });
     await writeFile(join(dataDir, 'Notes', 'New.md'), '# Nuova\n\ncontenuto mai visto prima');
-    await assert.rejects(runIndexer({ config, store, tokenizer, provider: wrong }), /Dimensioni incompatibili/);
+    await assert.rejects(runIndexer({ config: other, store, tokenizer, provider: wrong }), /Dimensioni incompatibili/);
   } finally { await ctx.cleanup(); }
 });
 

@@ -50,13 +50,13 @@ L’app desktop non include il modulo: il server lo carica solo con `BRAIN_RAG_E
 
 **3. Indicizzazione in un processo figlio.** Il tokenizer (`js-tiktoken`, cl100k_base, coerente con `text-embedding-3-small`) occupa circa 100 MB. Il server non lo carica mai: dopo ogni scrittura (interfaccia, MCP, sincronizzazione desktop) e periodicamente avvia `rag/cli.js update` in un processo separato, che libera la memoria quando finisce. Così le richieste di Brain non vengono mai bloccate e la scrittura non passa dalla coda `exclusive()`.
 
-**4. Chunking strutturale.** Il corpo viene diviso in blocchi Markdown (titoli, paragrafi, liste, tabelle, codice, citazioni), ognuno con la propria gerarchia di titoli. Un nuovo titolo chiude il frammento quando questo ha già almeno il 25% del target, quindi le sezioni brevi e coerenti restano unite. I documenti entro 1,25× il target restano interi. L’overlap (15%) si applica solo ai tagli per dimensione dentro una sezione, perché un cambio di sezione è già un confine concettuale. I blocchi troppo grandi si dividono per righe di tabella (ripetendo l’intestazione), voci di lista, righe di codice (chiudendo il blocco) e frasi. Su Sabri Suby il risultato è una media di 262 token per frammento (p50 217, p90 478, massimo 656).
+**4. Chunking strutturale (parametri da rivedere dopo il benchmark semantico).** Il corpo viene diviso in blocchi Markdown (titoli, paragrafi, liste, tabelle, codice, citazioni), ognuno con la propria gerarchia di titoli. Un nuovo titolo chiude il frammento quando questo ha già almeno il 25% del target, quindi le sezioni brevi e coerenti restano unite. I documenti entro 1,25× il target restano interi. L’overlap (15%) si applica solo ai tagli per dimensione dentro una sezione, perché un cambio di sezione è già un confine concettuale. I blocchi troppo grandi si dividono per righe di tabella (ripetendo l’intestazione), voci di lista, righe di codice (chiudendo il blocco) e frasi. Su Sabri Suby il risultato è una media di 262 token per frammento (p50 217, p90 478, massimo 656): circa metà del target di 512, perché le note sono molto strutturate e i titoli chiudono i frammenti. Per lo stesso motivo l’overlap effettivo è molto inferiore al 15% nominale. Sono scelte da confermare con il benchmark semantico: alzando `BRAIN_RAG_CHUNK_MIN_TOKENS` (per esempio a 300) si ottengono frammenti più grandi e meno numerosi. La cache degli embedding si basa sul testo, quindi a ogni modifica dei parametri si pagano solo i frammenti che cambiano.
 
 **5. Testo arricchito senza percorso.** L’embedding usa `Title: … / Section: … / testo`. Il percorso resta nei metadati: una rinomina o uno spostamento non cambia il testo, quindi non costa nuovi embedding. Testo originale e testo arricchito sono salvati separatamente.
 
 **6. Indici e spazi vettoriali separati.** Lo *spazio* è `provider:modello:dimensioni:l2`. L’*indice* aggiunge l’hash della configurazione di chunking e del modello di testo arricchito. La cache degli embedding è condivisa per spazio e per hash del testo, quindi cambiare solo i parametri di chunking riusa i vettori già pagati. La ricerca usa sempre provider e modello registrati nell’indice attivo, non quelli configurati, e scarta i vettori di dimensioni diverse. Vettori di modelli diversi non vengono mai confrontati.
 
-**7. RRF invece della somma dei punteggi.** BM25 e coseno hanno scale incompatibili. RRF (`1/(60 + posizione)`) combina le classifiche. Seguono la deduplicazione per hash del testo, un massimo di 2 frammenti per documento e il taglio al limite di token, verificato sul JSON serializzato.
+**7. RRF invece della somma dei punteggi.** BM25 e coseno hanno scale incompatibili. RRF (`1/(60 + posizione)`) combina le classifiche. Seguono la deduplicazione per hash del testo, un massimo di 2 frammenti per documento e il taglio al limite di token, verificato sul JSON serializzato. Il server MCP invia lo stesso JSON sia in `content` sia in `structuredContent`, come per gli altri strumenti, quindi un client che legge entrambi riceve fino al doppio dei token.
 
 **8. Nessun reranker né chiamate LLM aggiuntive.** Come richiesto, si valuteranno solo se il benchmark sulla ricerca ibrida mostrerà un bisogno concreto.
 
@@ -141,7 +141,8 @@ Flusso agentico previsto: `semantic_search` → scelta delle fonti → `read_fil
 | Token da inviare all’embedding | 586.965 (+0,8% rispetto alla sorgente, inclusi titoli e sezioni) |
 | Costo stimato `text-embedding-3-small` | **0,0117 USD** (limite 0,10 USD) |
 | Database stimato | ~23,6 MB (11 MB testo + FTS, 12,6 MB vettori); misurato con vettori fittizi a 1.536 dimensioni: 28,6 MB |
-| RAM | matrice dei vettori ~12 MB; server +41 MB con indice caricato; processo di indicizzazione con picco di 232 MB, solo durante l’esecuzione |
+| RAM | matrice dei vettori ~12 MB; server +41 MB con indice caricato; processo di indicizzazione: 61 MB e 0,12 s se non è cambiato nulla (il tokenizer non viene caricato), picco di 232 MB per un’indicizzazione completa, solo durante l’esecuzione |
+| Compatibilità VPS | verificata in sola lettura: Node 22.22.3, SQLite 3.51.3 con FTS5 e `json_each` |
 | Latenza della ricerca ibrida, esclusa la chiamata di rete per l’embedding della query | p50 31 ms, p95 33 ms (Mac, 2.018 × 1.536) |
 
 Il costo è inferiore alla stima di 0,014 USD perché l’overlap si applica solo ai tagli dentro le sezioni e il frontmatter è escluso dal testo.
@@ -195,7 +196,7 @@ Per aggiungere altre cartelle, estendi `BRAIN_RAG_FOLDERS`, lancia `dry-run` per
    ```bash
    npm run rag -- reindex --provider openai --model text-embedding-3-large --dimensions 3072 --confirm-spend
    ```
-   Per un modello OpenAI diverso da quello predefinito imposta anche `BRAIN_EMBEDDING_PRICE_PER_MTOK`. Il nuovo indice diventa attivo solo quando tutti i frammenti hanno un embedding.
+   Per un modello OpenAI diverso da quello predefinito imposta anche `BRAIN_EMBEDDING_PRICE_PER_MTOK`. Il nuovo indice diventa attivo solo quando tutti i frammenti hanno un embedding; quello precedente passa allo stato `retired`. Un indice ritirato non torna attivo da solo e non riceve nuovi embedding, nemmeno se il servizio usa ancora la vecchia configurazione: `status` lo segnala con `configured_matches_active: false`. Per tornare indietro usa `npm run rag -- activate <chiave>`.
 3. Aggiorna le variabili `BRAIN_EMBEDDING_*` del servizio, così gli aggiornamenti successivi usano il nuovo modello, e riavvia.
 4. Quando non serve più, elimina il vecchio indice: `npm run rag -- drop-index <chiave>`.
 

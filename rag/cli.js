@@ -9,7 +9,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from './config.js';
 import { openStore } from './store.js';
-import { getTokenizer } from './tokenizer.js';
+import { getTokenizer, lazyTokenizer } from './tokenizer.js';
 import { createProvider } from './providers.js';
 import { runIndexer, resolveScope, scanFiles, costUsd } from './indexer.js';
 import { createSearcher } from './search.js';
@@ -158,7 +158,7 @@ async function main() {
       case 'update':
       case 'index':
       case 'reindex': {
-        const tokenizer = getTokenizer(config.chunk.encoding);
+        const tokenizer = lazyTokenizer(config.chunk.encoding);
         const stats = await runIndexer({
           config, store, tokenizer, provider: withProvider(), folder: args.folder || '',
           full: command === 'index', embed: !args['no-embed'], allowPaid: !!args['confirm-spend'], log, kind: command
@@ -193,13 +193,13 @@ async function main() {
           for (const suffix of ['', '-wal', '-shm']) rmSync(join(config.ragDir, 'index.sqlite') + suffix, { force: true });
           const fresh = openStore(config.ragDir);
           try {
-            const stats = await runIndexer({ config, store: fresh, tokenizer: getTokenizer(config.chunk.encoding), provider: withProvider(), embed: !args['no-embed'], allowPaid: !!args['confirm-spend'], log, kind: 'rebuild' });
+            const stats = await runIndexer({ config, store: fresh, tokenizer: lazyTokenizer(config.chunk.encoding), provider: withProvider(), embed: !args['no-embed'], allowPaid: !!args['confirm-spend'], log, kind: 'rebuild' });
             return print(stats, args);
           } finally { fresh.close(); }
         }
         // Senza --purge gli embedding restano in cache: la ricostruzione non costa nuove chiamate.
         for (const index of store.listIndexes()) store.dropIndex(index.id);
-        const stats = await runIndexer({ config, store, tokenizer: getTokenizer(config.chunk.encoding), provider: withProvider(), embed: !args['no-embed'], allowPaid: !!args['confirm-spend'], log, kind: 'rebuild' });
+        const stats = await runIndexer({ config, store, tokenizer: lazyTokenizer(config.chunk.encoding), provider: withProvider(), embed: !args['no-embed'], allowPaid: !!args['confirm-spend'], log, kind: 'rebuild' });
         return print(stats, args);
       }
       case 'search': {

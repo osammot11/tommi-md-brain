@@ -185,12 +185,17 @@ export async function runIndexer({
     }
     if (!scoped) store.pruneSkipped(index.id, path => fileSet.has(path) || skipped.some(s => s.path === path));
 
-    if (embed && provider) await embedPending({ config, store, provider, index, space, allowPaid, stats, runId, owner, signal, log });
+    const active = store.activeIndex();
+    const retired = store.getIndexById(index.id).status === 'retired' && active?.id !== index.id;
+    if (retired && kind !== 'reindex') {
+      // Configurazione rimasta sul modello precedente: niente spesa su un indice già sostituito.
+      stats.notices.push(`L'indice ${key} è stato sostituito da ${active.key}: aggiorna le variabili BRAIN_EMBEDDING_* oppure riattivalo con "activate".`);
+    } else if (embed && provider) await embedPending({ config, store, provider, index, space, allowPaid, stats, runId, owner, signal, log });
     const after = store.stats(index.id);
     stats.pending_embeddings = after.pending_embeddings;
     store.updateIndex(index.id, { last_indexed_at: new Date().toISOString() });
-    const active = store.activeIndex();
-    if (!active || active.id === index.id || (after.pending_embeddings === 0 && embed && provider)) {
+    const complete = after.pending_embeddings === 0 && embed && provider;
+    if (!active || active.id === index.id || (complete && (!retired || kind === 'reindex'))) {
       if (!active || active.id !== index.id) stats.notices.push(`Indice attivo: ${key}`);
       store.activate(index.id);
     } else if (active.id !== index.id) {

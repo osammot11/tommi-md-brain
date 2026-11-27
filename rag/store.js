@@ -181,7 +181,8 @@ function createStore(db, file) {
     },
     activate(id) {
       store.tx(() => {
-        q('UPDATE indexes SET active = 0 WHERE active = 1').run();
+        // L'indice sostituito viene ritirato: non torna attivo da solo, solo con un'attivazione esplicita.
+        q("UPDATE indexes SET active = 0, status = 'retired', updated_at = ? WHERE active = 1 AND id != ?").run(now(), id);
         q("UPDATE indexes SET active = 1, status = 'ready', updated_at = ? WHERE id = ?").run(now(), id);
         store.bump();
       });
