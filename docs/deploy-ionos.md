@@ -34,13 +34,14 @@ Sulla VPS è già disponibile Node.js 22.22.3 in `/usr/local/bin/node`, compatib
 git --version
 ```
 
-Se Git manca, installalo con `sudo apt update` e `sudo apt install -y git`. Il servizio incluso usa `/usr/local/bin/node`. Non serve `npm install`: il progetto non ha dipendenze npm.
+Se Git manca, installalo con `sudo apt update` e `sudo apt install -y git`. Il servizio incluso usa `/usr/local/bin/node`. Il comando `npm ci --omit=dev` installa le dipendenze e compila il componente dell’editor.
 
 ## 4. Codice, dati e credenziali
 
 ```bash
 sudo install -d -o deploy -g deploy -m 755 /opt/tommi-brain
 git clone https://github.com/osammot11/tommi-md-brain.git /opt/tommi-brain
+npm --prefix /opt/tommi-brain ci --omit=dev
 sudo install -d -o deploy -g deploy -m 700 /var/lib/tommi-brain /var/lib/tommi-brain-backups
 sudo touch /etc/tommi-brain.env
 sudo chown root:root /etc/tommi-brain.env
@@ -116,6 +117,7 @@ Apri `https://brain.produceavalue.com` nel browser e accedi con la password impo
 ```bash
 cd /opt/tommi-brain
 git pull --ff-only
+npm ci --omit=dev
 sudo systemctl restart tommi-brain
 ```
 

@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f3f3eb">
+  <meta name="theme-color" content="#242427">
   <title>Tommi Brain</title>
   <link rel="stylesheet" href="/style.css">
+  <style id="editor-style"></style>
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -48,6 +49,7 @@
       <nav id="folder-tree" class="folder-tree" aria-label="File e cartelle"></nav>
       <footer class="sidebar-bottom">
         <div class="sidebar-tools">
+          <button id="appearance-button" class="nav-item">Impostazioni</button>
           <button id="trash-button" class="nav-item">Cestino</button>
           <button id="backups-button" class="nav-item">Backup</button>
           <button id="logout-button" class="nav-item">Esci</button>
@@ -58,6 +60,9 @@
           <span class="sync-chevron" aria-hidden="true">›</span>
         </button>
       </footer>
+      <div id="sidebar-resizer" class="sidebar-resizer" role="separator" tabindex="0"
+           aria-label="Larghezza della barra laterale" aria-controls="sidebar" aria-orientation="vertical"
+           title="Trascina per ridimensionare la barra laterale"></div>
     </aside>
 
     <main class="workspace" id="workspace">
@@ -83,7 +88,7 @@
           <div class="page-head-actions">
             <label class="search-box"><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" placeholder="Cerca nel contenuto" aria-label="Cerca nel contenuto"></label>
             <details class="action-menu" id="import-menu">
-              <summary class="button secondary">Carica <span aria-hidden="true">⌄</span></summary>
+              <summary class="button secondary"><span>Carica</span><span class="menu-chevron" aria-hidden="true"></span></summary>
               <div class="menu-panel">
                 <button id="upload-button" type="button">Carica file</button>
                 <button id="upload-folder-button" type="button">Carica cartella</button>
@@ -94,7 +99,22 @@
         </header>
         <input id="upload-input" type="file" multiple hidden>
         <input id="upload-folder-input" type="file" webkitdirectory multiple hidden>
-        <div class="list-header"><span>Nome</span><span>Ultima modifica</span><span>Dimensione</span><span></span></div>
+        <div class="list-header">
+          <button class="sort-heading" type="button" data-sort="name">Nome</button>
+          <button class="sort-heading" type="button" data-sort="modifiedAt">Ultima modifica</button>
+          <button class="sort-heading" type="button" data-sort="size">Dimensione</button>
+          <details id="file-sort-menu" class="action-menu file-sort-menu">
+            <summary class="icon-button" title="Ordina file" aria-label="Ordina file"><span class="sort-icon" aria-hidden="true"></span></summary>
+            <div class="menu-panel">
+              <button type="button" data-sort="modifiedAt" data-direction="desc">Più recenti prima</button>
+              <button type="button" data-sort="modifiedAt" data-direction="asc">Meno recenti prima</button>
+              <button type="button" data-sort="name" data-direction="asc">Nome dalla A alla Z</button>
+              <button type="button" data-sort="name" data-direction="desc">Nome dalla Z alla A</button>
+              <button type="button" data-sort="size" data-direction="desc">Più grandi prima</button>
+              <button type="button" data-sort="size" data-direction="asc">Più piccoli prima</button>
+            </div>
+          </details>
+        </div>
         <div id="items" class="items" aria-live="polite"></div>
         <div id="empty" class="empty hidden"><h2>Questa cartella è vuota</h2><button id="empty-new" class="button secondary">Crea una nota</button></div>
         <div id="search-empty" class="empty hidden"><h2>Nessun risultato</h2><p>Prova con un’altra parola chiave.</p></div>
@@ -108,6 +128,7 @@
       </section>
 
       <section id="file-view" class="file-view hidden">
+        <div id="note-tools" class="note-tools">
         <header class="file-toolbar">
           <div id="breadcrumbs" class="breadcrumbs" aria-label="Percorso del file"></div>
           <div class="file-actions">
@@ -115,12 +136,25 @@
               <div class="segmented" aria-label="Modalità della nota">
                 <button id="preview-tab" type="button" class="selected" aria-pressed="true">Leggi</button>
                 <button id="edit-tab" type="button" aria-pressed="false">Modifica</button>
+                <button id="source-tab" type="button" aria-pressed="false">Codice</button>
               </div>
             </div>
+            <button id="note-find-open" class="icon-button note-tool" type="button" title="Cerca nel documento" aria-label="Cerca nel documento" aria-controls="note-find"><span class="search-icon" aria-hidden="true"></span></button>
+            <button id="note-outline-toggle" class="icon-button note-tool" type="button" title="Indice della nota" aria-label="Indice della nota" aria-controls="note-outline" aria-expanded="false"><span aria-hidden="true">☷</span></button>
+            <details id="document-width-menu" class="action-menu hidden">
+              <summary class="button secondary width-trigger" title="Larghezza del contenuto" aria-label="Larghezza del contenuto"><span>Larghezza</span></summary>
+              <div class="menu-panel width-panel">
+                <label for="document-width">Larghezza del contenuto</label>
+                <input id="document-width" type="range" min="0" max="100" step="1" value="0">
+                <div class="width-scale" aria-hidden="true"><span>Lettura</span><span>Tutto lo spazio</span></div>
+              </div>
+            </details>
             <details id="file-menu" class="action-menu">
               <summary class="icon-button" aria-label="Azioni sul file" title="Azioni sul file">···</summary>
               <div class="menu-panel">
                 <button id="history-file" type="button">Cronologia versioni</button>
+                <button id="extract-note" type="button">Estrai selezione in una nota</button>
+                <button id="merge-note" type="button">Unisci a un’altra nota</button>
                 <button id="template-file" type="button">Salva come modello</button>
                 <button id="rename-file" type="button">Rinomina</button>
                 <button id="move-file" type="button">Sposta</button>
@@ -130,11 +164,29 @@
             </details>
           </div>
         </header>
+        <div id="note-find" class="note-find hidden" role="search" aria-label="Cerca nel documento">
+          <div class="note-find-row">
+            <input id="note-find-query" type="search" placeholder="Cerca nel documento" aria-label="Testo da cercare" autocomplete="off" spellcheck="false">
+            <span id="note-find-count" class="note-find-count" role="status"></span>
+            <button id="note-find-case" type="button" title="Distingui maiuscole e minuscole" aria-label="Distingui maiuscole e minuscole" aria-pressed="false">Aa</button>
+            <button id="note-find-previous" type="button" title="Risultato precedente" aria-label="Risultato precedente">↑</button>
+            <button id="note-find-next" type="button" title="Risultato successivo" aria-label="Risultato successivo">↓</button>
+            <button id="note-replace-toggle" type="button" title="Mostra sostituzione" aria-expanded="false" aria-controls="note-replace-row"><span aria-hidden="true">⇄</span><span class="visually-hidden">Sostituisci testo</span></button>
+            <button id="note-find-close" type="button" title="Chiudi ricerca" aria-label="Chiudi ricerca">×</button>
+          </div>
+          <div id="note-replace-row" class="note-find-row hidden">
+            <input id="note-replace-text" type="text" placeholder="Sostituisci con" aria-label="Testo sostitutivo" autocomplete="off">
+            <button id="note-replace-one" type="button">Sostituisci</button>
+            <button id="note-replace-all" type="button">Sostituisci tutto</button>
+          </div>
+        </div>
+        </div>
+        <div class="document-layout">
         <div class="document">
           <div class="document-head">
             <h1 id="file-title"></h1>
             <div id="properties-panel" class="properties-panel hidden">
-              <div id="properties-list" class="property-chips"></div>
+              <div id="properties-list" class="property-list" aria-label="Proprietà della nota"></div>
               <button id="edit-properties" class="property-edit">＋ Proprietà</button>
             </div>
           </div>
@@ -144,17 +196,23 @@
             <button type="button" data-format="italic" title="Corsivo" aria-label="Corsivo"><i>I</i></button>
             <button type="button" data-format="list" title="Elenco" aria-label="Elenco">☷</button>
             <button type="button" data-format="task" title="Checklist" aria-label="Checklist">☑</button>
+            <button type="button" data-format="table" title="Inserisci tabella">Tabella</button>
             <button type="button" data-format="link" title="Collegamento a nota" aria-label="Collegamento a nota">↗</button>
             <button id="attach-button" type="button">＋ Allegato</button>
             <input id="attachment-input" type="file" multiple hidden>
           </div>
           <article id="preview" class="markdown"></article>
-          <textarea id="editor" class="editor hidden" spellcheck="true" aria-label="Contenuto del file"></textarea>
+          <div id="editor" class="editor hidden"></div>
           <div id="binary-preview" class="binary-preview hidden"></div>
           <div id="links-panel" class="links-panel hidden">
             <div><h3>Collegamenti</h3><div id="outbound-links"></div></div>
             <div><h3>Citata in</h3><div id="backlinks"></div></div>
           </div>
+        </div>
+        <aside id="note-outline" class="note-outline hidden" aria-labelledby="note-outline-title">
+          <h2 id="note-outline-title">Indice</h2>
+          <ol id="note-outline-list"></ol>
+        </aside>
         </div>
       </section>
       <footer id="document-status" class="document-status hidden">
@@ -166,6 +224,13 @@
     </main>
   </div>
 
+  <dialog id="appearance-dialog" class="dialog" aria-labelledby="appearance-title">
+    <div class="dialog-heading"><h2 id="appearance-title">Aspetto</h2><form method="dialog"><button class="icon-button" aria-label="Chiudi">×</button></form></div>
+    <label for="appearance-theme">Tema</label>
+    <select id="appearance-theme"><option value="system">Come il sistema</option><option value="light">Chiaro</option><option value="dark">Scuro</option></select>
+    <label for="appearance-accent">Colore di accento</label>
+    <select id="appearance-accent"><option value="violet">Viola</option><option value="blue">Blu</option><option value="green">Verde</option><option value="rose">Rosa</option></select>
+  </dialog>
   <dialog id="quick-dialog" class="quick-dialog" aria-label="Apertura rapida">
     <header class="quick-header">
       <span class="search-icon" aria-hidden="true"></span>

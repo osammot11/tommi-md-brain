@@ -6,11 +6,12 @@ Un archivio personale self-hosted per cartelle, note Markdown e allegati. I dati
 
 - Navigazione tra cartelle e sottocartelle, con creazione, rinomina, spostamento ed eliminazione.
 - Creazione, lettura, modifica e anteprima di note Markdown, con tabelle, checklist, immagini, link interni e barra di formattazione; modifica anche di altri file di testo comuni.
-- Ricerca nei nomi e nel contenuto dei file di testo.
+- Ricerca nei nomi e nel contenuto dei file di testo. Nella nota aperta, `⌘F` (o `Ctrl+F`) trova ed evidenzia il testo, con navigazione tra i risultati e sostituzione.
 - Caricamento di allegati fino a 25 MB, download e anteprima di immagini/PDF; inserimento degli allegati direttamente nelle note.
 - Cestino con ripristino, cronologia delle ultime 50 versioni per file di testo e backup giornalieri automatici con conservazione configurabile.
 - Collegamenti `[[tra note]]`, collegamenti in uscita e note che citano quella aperta.
-- Proprietà `tags`, `stato` e `data` nel frontmatter YAML, più modelli predefiniti e modelli creati dalle proprie note.
+- Le note si aprono in **Modifica**, con il Markdown formattato. **Codice** apre il sorgente e **Leggi** l’anteprima. L’indice apre e riordina le sezioni. Dal menu della nota puoi estrarre una selezione o unire due note.
+- Le proprietà del frontmatter YAML sono leggibili in **Leggi** e modificabili riga per riga in **Modifica**. Sono disponibili modelli predefiniti e modelli creati dalle proprie note.
 - Accesso con password, cookie di sessione e token opzionale per client server-to-server.
 - API HTTP separata dall’interfaccia e server MCP remoto integrato con OAuth per ChatGPT e Claude.
 - Ricerca semantica e ibrida opzionale (BM25 + embedding, Reciprocal Rank Fusion) sulle cartelle abilitate, con lo strumento MCP `semantic_search` per un flusso Hybrid Agentic RAG. L’indice è un file SQLite derivato e ricostruibile; i Markdown restano la fonte di verità. Vedi la [guida alla ricerca semantica](docs/rag.md).

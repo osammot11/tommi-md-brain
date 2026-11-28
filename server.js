@@ -246,6 +246,175 @@ function noteTargets(content) {
   for (const match of content.matchAll(/!?(?:\[\[([^\]]+)\]\]|\[[^\]]*\]\(([^)]+)\))/g)) targets.push(match[1] || match[2]);
   return targets;
 }
+function markdownPath(path) {
+  return /\.(md|markdown)$/i.test(path);
+}
+
+function linkDestination(from, target) {
+  return posix.relative(posix.dirname(from), target).split('/')
+    .map(part => encodeURIComponent(part).replace(/[()]/g, char => char === '(' ? '%28' : '%29')).join('/');
+}
+
+function splitNote(content) {
+  const match = /^---[ \t]*\r?\n([\s\S]*?)(?:\r?\n)?^---[ \t]*(?:\r?\n|$)/m.exec(content);
+  if (match?.index === 0) return { metadata: match[1].trim(), header: match[0], body: content.slice(match[0].length) };
+  return { metadata: '', header: '', body: content };
+}
+
+function rewriteComposedLinks(content, before, after, files, source, destination) {
+  const { header, body } = splitNote(content);
+  let fence = '';
+  const lines = body.split('\n').map(line => {
+    const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = '';
+      return line;
+    }
+    if (marker) {
+      fence = marker[1];
+      return line;
+    }
+    if (/^(?: {4}|\t)/.test(line)) return line;
+    return line.replace(/(\x60+).*?\1|(?<!\\)(!?)\[\[([^\]\r\n]+)\]\]|(?<!\\)(!?)\[([^\]\r\n]*)\]\(([^)\r\n]+)\)/g,
+      (whole, code, wikiEmbed, wiki, markdownEmbed, label, markdown) => {
+        if (code) return whole;
+        const [link, alias] = (wiki ?? markdown).split('|', 2);
+        const anchorAt = link.indexOf('#');
+        const anchor = anchorAt < 0 ? '' : link.slice(anchorAt);
+        const path = anchorAt < 0 ? link : link.slice(0, anchorAt);
+        if (!path) return whole;
+        const matched = matchingFile(before, path, files);
+        if (!matched) return whole;
+        const target = matched.path === source ? destination : matched.path;
+        if (matched.path !== source && posix.dirname(before) === posix.dirname(after)) return whole;
+        const relative = linkDestination(after, target) + anchor;
+        if (wiki !== undefined) return wikiEmbed + '[[' + relative + (alias === undefined ? '' : '|' + alias) + ']]';
+        return markdownEmbed + '[' + label + '](' + relative + ')';
+      });
+  });
+  return header + lines.join('\n');
+}
+
+async function composeNote(req) {
+  const { action, from, to, modifiedAt, contentHash, start, end } = await parseJson(req);
+  const source = cleanPath(from), destination = cleanPath(to);
+  if (!markdownPath(source) || !markdownPath(destination) || source === destination || !['extract', 'merge'].includes(action)) {
+    throw error(400, 'Operazione tra note non valida');
+  }
+
+  async function readNote(path) {
+    const full = await assertSafe(path);
+    const stat = await fs.stat(full);
+    if (!stat.isFile()) throw error(400, 'Seleziona un file Markdown');
+    if (stat.size > maxText) throw error(413, 'Nota troppo grande per l’editor');
+    return { path, full, stat, bytes: await fs.readFile(full) };
+  }
+
+  async function checkOriginal(note, expected = note.bytes) {
+    await assertSafe(note.path);
+    if (!(await fs.readFile(note.full)).equals(expected)) throw error(409, 'Una nota è cambiata sul disco. Riaprila prima di riprovare.');
+  }
+
+  async function writeNote(note, content, expected = note.bytes) {
+    const bytes = Buffer.from(content);
+    if (bytes.length > maxText) throw error(413, 'La nota risultante supera il limite dell’editor');
+    const temporary = join(dirname(note.full), '.brain-' + randomBytes(6).toString('hex') + '.tmp');
+    try {
+      await fs.writeFile(temporary, bytes, { flag: 'wx', mode: note.stat.mode });
+      await checkOriginal(note, expected);
+      await fs.rename(temporary, note.full);
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  }
+
+  const sourceNote = await readNote(source);
+  if (sourceNote.stat.mtime.toISOString() !== modifiedAt || (contentHash && digest(sourceNote.bytes) !== contentHash)) {
+    throw error(409, 'La nota è cambiata sul disco. Riaprila prima di riprovare.');
+  }
+  const original = sourceNote.bytes.toString('utf8');
+  const changes = [];
+  let create;
+  if (action === 'extract') {
+    const text = original.replace(/\r\n?/g, '\n');
+    if (posix.dirname(source) !== posix.dirname(destination) || !Number.isInteger(start) || !Number.isInteger(end) ||
+      start < splitNote(text).header.length || end > text.length || start >= end || !text.slice(start, end).trim()) {
+      throw error(400, 'Seleziona un passaggio del testo della nota');
+    }
+    const eol = original.includes('\r\n') && !/(?<!\r)\n|\r(?!\n)/.test(original) ? '\r\n' : '\n';
+    const selection = text.slice(start, end);
+    const link = '[[' + linkDestination(source, destination) + '|' + basename(destination, extname(destination)).replace(/[|\]]/g, '') + ']]';
+    // A selection can end at the beginning of a line. Keep that break in the source too.
+    const updated = text.slice(0, start) + link + (selection.endsWith('\n') ? '\n' : '') + text.slice(end);
+    changes.push({ note: sourceNote, content: updated.replaceAll('\n', eol) });
+    create = { path: destination, full: await assertSafe(destination, true), content: selection.replaceAll('\n', eol) };
+  } else {
+    const all = await allFiles();
+    const target = await readNote(destination);
+    const sourceContent = splitNote(original);
+    const moved = rewriteComposedLinks(sourceContent.body, source, destination, all, source, destination).trimEnd();
+    const targetText = target.bytes.toString('utf8');
+    const eol = targetText.includes('\r\n') && !/(?<!\r)\n|\r(?!\n)/.test(targetText) ? '\r\n' : '\n';
+    let appended = moved;
+    if (sourceContent.metadata) {
+      const fenceLength = (sourceContent.metadata.match(/\x60+/g) || []).reduce((longest, part) => Math.max(longest, part.length + 1), 3);
+      const fence = '\x60'.repeat(fenceLength);
+      appended = [fence + 'yaml\n' + sourceContent.metadata + '\n' + fence, moved].filter(Boolean).join('\n\n');
+    }
+    let targetContent = rewriteComposedLinks(targetText, destination, destination, all, source, destination);
+    if (appended) {
+      if (targetContent && !targetContent.endsWith(eol + eol)) targetContent += targetContent.endsWith(eol) ? eol : eol + eol;
+      targetContent += appended.replace(/\r\n?/g, '\n').replaceAll('\n', eol) + eol;
+    }
+    changes.push({ note: target, content: targetContent });
+    for (const entry of all) {
+      if (!markdownPath(entry.path) || entry.path === source || entry.path === destination || entry.size > maxText) continue;
+      const note = await readNote(entry.path);
+      const content = note.bytes.toString('utf8');
+      const rewritten = rewriteComposedLinks(content, entry.path, entry.path, all, source, destination);
+      if (rewritten !== content) changes.push({ note, content: rewritten });
+    }
+  }
+
+  for (const { note, content } of changes) {
+    if (Buffer.byteLength(content) > maxText) throw error(413, 'La nota risultante supera il limite dell’editor');
+    await checkOriginal(note);
+  }
+
+  const written = [];
+  let created = false;
+  try {
+    if (create) {
+      // Publish the entire new note at once and keep an existing destination intact.
+      const temporary = join(dirname(create.full), '.brain-' + randomBytes(6).toString('hex') + '.tmp');
+      try {
+        await fs.writeFile(temporary, create.content, { flag: 'wx' });
+        await fs.link(temporary, create.full);
+        created = true;
+      } catch (err) {
+        if (err.code === 'EEXIST') throw error(409, 'Esiste già una nota con questo nome');
+        throw err;
+      } finally {
+        await fs.rm(temporary, { force: true });
+      }
+    }
+    for (const change of changes) {
+      await snapshotVersion(change.note.path, change.note.full);
+      await writeNote(change.note, change.content);
+      written.push(change);
+    }
+    if (action === 'merge') await trashItem(source, sourceNote.full, () => checkOriginal(sourceNote));
+  } catch (err) {
+    const rollback = await Promise.allSettled([
+      ...written.map(({ note, content }) => writeNote(note, note.bytes, Buffer.from(content))),
+      ...(created ? [fs.readFile(create.full).then(bytes => bytes.equals(Buffer.from(create.content)) ? fs.unlink(create.full) : null)] : [])
+    ]);
+    if (rollback.some(result => result.status === 'rejected')) throw error(409, 'Operazione interrotta. Alcune modifiche sono rimaste: controlla le note e la cronologia.');
+    throw err;
+  }
+  return { path: destination, source, action };
+}
+
 async function customTemplates() {
   const names = (await fs.readdir(templatesDir)).filter(name => name.endsWith('.json'));
   return Promise.all(names.map(name => readJson(join(templatesDir, name))));
@@ -335,6 +504,7 @@ async function api(req, res, url) {
     await fs.rm(join(templatesDir, `${templateId}.json`));
     return send(res, 200, { ok: true });
   }
+  if (url.pathname === '/api/note-compose' && req.method === 'POST') return send(res, 200, await composeNote(req));
   if (url.pathname === '/api/resolve' && req.method === 'GET') {
     const from = cleanPath(url.searchParams.get('from') || '');
     const target = url.searchParams.get('target') || '';
@@ -471,11 +641,21 @@ async function api(req, res, url) {
 }
 async function staticFile(req, res, url) {
   if (!['GET', 'HEAD'].includes(req.method)) throw error(405, 'Metodo non consentito');
-  const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/desktop.js': ['desktop.js', 'text/javascript; charset=utf-8'], '/upload.js': ['upload.js', 'text/javascript; charset=utf-8'], '/markdown.js': ['markdown.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
-  const asset = assets[url.pathname];
+  const scripts = ['/app.js', '/desktop.js', '/upload.js', '/markdown.js', '/editor.js', '/table-editor.js', '/editor-deps.js', '/note-find.js', '/note-outline.js'];
+  const files = { '/': ['index.html', 'text/html; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
+  const asset = scripts.includes(url.pathname) ? [url.pathname.slice(1), 'text/javascript; charset=utf-8'] : files[url.pathname];
   if (!asset) throw error(404, 'Pagina non trovata');
-  const body = await fs.readFile(join(here, 'public', asset[0]));
-  res.writeHead(200, { 'Content-Type': asset[1], 'Content-Length': body.length, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" });
+  let body = await fs.readFile(join(here, 'public', asset[0]));
+  let styleSource = "'self'";
+  if (url.pathname === '/') {
+    const nonce = randomBytes(18).toString('base64');
+    body = Buffer.from(body.toString('utf8').replace('<style id="editor-style">', '<style id="editor-style" nonce="' + nonce + '">'));
+    styleSource += " 'nonce-" + nonce + "'";
+  }
+  res.writeHead(200, {
+    'Content-Type': asset[1], 'Content-Length': body.length, 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'self'; style-src " + styleSource + "; script-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 

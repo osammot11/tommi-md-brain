@@ -1,9 +1,12 @@
 import { uploadFiles } from './upload.js';
-import { renderMarkdown, parseProperties, updateProperties, fillTemplate } from './markdown.js';
+import { renderMarkdown, frontmatter, propertyRows, parseProperties, updateProperties, fillTemplate } from './markdown.js';
+import { createEditor } from './editor.js';
+import { createNoteFind } from './note-find.js';
+import { createNoteOutline } from './note-outline.js';
 import { desktopBytes, enableDesktop, isDesktop, native } from './desktop.js';
 
 const $ = id => document.getElementById(id);
-const state = { folder: '', file: null, content: '', saved: '', modifiedAt: '', contentHash: '', folders: [], search: '', editing: false, view: 'files', noticeTimer: null, selectedVersion: null };
+const state = { folder: '', file: null, content: '', saved: '', modifiedAt: '', contentHash: '', folders: [], search: '', editing: false, sourceMode: false, view: 'files', noticeTimer: null, selectedVersion: null };
 const els = Object.fromEntries(['login','app','login-form','login-error','password','items','empty','search-empty','folder-tree','context-menu','breadcrumbs','page-title','page-subtitle','browser-view','trash-view','trash-items','trash-empty','file-view','file-title','preview','editor','binary-preview','editor-controls','preview-tab','edit-tab','save-button','dirty-indicator','search','upload-input','dialog','dialog-form','dialog-title','dialog-description','dialog-fields','dialog-submit','dialog-eyebrow','notice','drop-overlay','sidebar','properties-panel','properties-list','format-toolbar','links-panel','outbound-links','backlinks','history-dialog','history-list','history-preview','history-restore','backup-dialog','backup-details'].map(id => [id,$(id)]));
 const expandedFolders = new Set();
 const noteTabs = new Map();
@@ -12,9 +15,67 @@ let catalogLayout = '';
 let countTimer;
 const mobileLayout = matchMedia('(max-width: 760px)');
 if (isDesktop) document.documentElement.classList.add('is-desktop');
-const localChanges = new Set(['/api/file', '/api/files', '/api/folders', '/api/items', '/api/move', '/api/upload', '/api/trash/restore', '/api/versions/restore']);
+const localChanges = new Set(['/api/file', '/api/files', '/api/folders', '/api/items', '/api/move', '/api/upload', '/api/trash/restore', '/api/versions/restore', '/api/note-compose']);
 let scheduleSync, autosaveTimer, saving, staleDraft = false, fileRequest = 0, fileSession = 0;
 let renderedItems, renderedTrash;
+let fileList;
+const fileSortKey = 'brain.file-sort';
+const sortFields = { name: 'asc', modifiedAt: 'desc', size: 'desc' };
+const sortDescriptions = {
+  name: { asc: 'dalla A alla Z', desc: 'dalla Z alla A' },
+  modifiedAt: { asc: 'meno recenti prima', desc: 'più recenti prima' },
+  size: { asc: 'più piccoli prima', desc: 'più grandi prima' }
+};
+const fileCollator = new Intl.Collator('it', { numeric: true, sensitivity: 'base' });
+let fileSort = { field: 'modifiedAt', direction: 'desc' };
+try {
+  const saved = JSON.parse(localStorage.getItem(fileSortKey));
+  if (saved && Object.hasOwn(sortFields, saved.field) && ['asc', 'desc'].includes(saved.direction)) fileSort = saved;
+} catch { /* Use the default when there is no valid preference. */ }
+
+const isMarkdown = path => /\.(md|markdown)$/i.test(path || '');
+let outlineTimer;
+let searchRefreshPending = false;
+let previewFile;
+let previewContent;
+let restoreScrollFrame;
+let activeProperty;
+let propertiesSnapshot;
+for (const event of ['wheel', 'pointerdown', 'keydown']) {
+  els['file-view'].addEventListener(event, () => cancelAnimationFrame(restoreScrollFrame), { passive: true });
+}
+const editor = createEditor(els.editor, { onChange: onEditorChange, loadAsset: resolveImage });
+function onEditorChange() {
+  state.content = editor.value;
+  renderProperties();
+  updateDirty();
+  scheduleAutosave();
+  scheduleCount();
+  clearTimeout(outlineTimer);
+  outlineTimer = setTimeout(() => outline.render(), 130);
+  if (!searchRefreshPending) {
+    searchRefreshPending = true;
+    queueMicrotask(() => {
+      searchRefreshPending = false;
+      noteFind.refresh();
+    });
+  }
+}
+const noteFind = createNoteFind({
+  editor,
+  preview: () => $('file-title').hasAttribute('data-source-line') ? [$('file-title'), els.preview] : [els.preview],
+  edit: () => selectTab(true, false),
+  isEditing: () => state.editing
+});
+const outline = createNoteOutline({
+  editor,
+  previewHeading: line => els['file-view'].querySelector('[data-source-line="' + line + '"]'),
+  edit: () => selectTab(true),
+  isEditing: () => state.editing
+});
+new ResizeObserver(() => {
+  els['file-view'].style.setProperty('--note-tools-height', $('note-tools').offsetHeight + 'px');
+}).observe($('note-tools'));
 
 async function api(path, options = {}) {
   if (isDesktop) {
@@ -31,7 +92,7 @@ async function api(path, options = {}) {
   return payload;
 }
 function json(method, path, body) { return api(path, { method, body: JSON.stringify(body) }); }
-function showLogin() { els.login.classList.remove('hidden'); els.app.classList.add('hidden'); els.password.focus(); }
+function showLogin() { noteFind.close(); els.login.classList.remove('hidden'); els.app.classList.add('hidden'); els.password.focus(); }
 function showApp() { els.login.classList.add('hidden'); els.app.classList.remove('hidden'); }
 function notice(message, isError = false) {
   els.notice.textContent = message; els.notice.classList.toggle('notice-error', isError); els.notice.classList.remove('hidden');
@@ -88,6 +149,74 @@ mobileLayout.addEventListener('change', () => {
   updateSidebarButton();
 });
 updateSidebarButton();
+
+function enableSidebarResize() {
+  const handle = $('sidebar-resizer');
+  let drag;
+  const preferenceKey = () => mobileLayout.matches ? 'brain.drawer-width' : 'brain.sidebar-width';
+  const widthProperty = () => mobileLayout.matches ? '--drawer-width' : '--sidebar-width';
+  function limits() {
+    const available = document.documentElement.clientWidth;
+    const max = mobileLayout.matches ? Math.max(1, available - 44) : Math.min(640, available - 420);
+    return { min: Math.min(200, max), max };
+  }
+  function apply(width) {
+    const { min, max } = limits();
+    const size = Math.round(Math.max(min, Math.min(max, width)));
+    els.sidebar.style.setProperty(widthProperty(), size + 'px');
+  }
+  function saveWidth() {
+    try { localStorage.setItem(preferenceKey(), String(els.sidebar.offsetWidth)); } catch { /* Session only. */ }
+  }
+  function restore() {
+    const { min, max } = limits();
+    handle.setAttribute('aria-valuemin', min);
+    handle.setAttribute('aria-valuemax', max);
+    let saved;
+    try { saved = Number(localStorage.getItem(preferenceKey())); } catch { /* Session only. */ }
+    if (saved > 0 && Number.isFinite(saved)) apply(saved);
+    else if (els.sidebar.style.getPropertyValue(widthProperty())) apply(parseFloat(els.sidebar.style.getPropertyValue(widthProperty())));
+  }
+  function endDrag(event) {
+    if (!drag || (event.type !== 'blur' && drag.id !== event.pointerId)) return;
+    drag = null;
+    window.removeEventListener('blur', endDrag);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', endDrag);
+    handle.classList.remove('dragging');
+    saveWidth();
+  }
+  handle.onpointerdown = event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    drag = { id: event.pointerId, x: event.clientX, width: els.sidebar.offsetWidth };
+    window.addEventListener('blur', endDrag);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add('dragging');
+  };
+  function move(event) {
+    if (drag?.id === event.pointerId) apply(drag.width + event.clientX - drag.x);
+  }
+  handle.onkeydown = event => {
+    const width = els.sidebar.offsetWidth;
+    const { min, max } = limits();
+    const sizes = { ArrowLeft: width - 16, ArrowRight: width + 16, Home: min, End: max };
+    if (!Object.hasOwn(sizes, event.key)) return;
+    event.preventDefault();
+    apply(sizes[event.key]);
+    saveWidth();
+  };
+  new ResizeObserver(() => {
+    handle.setAttribute('aria-valuenow', els.sidebar.offsetWidth || limits().min);
+  }).observe(els.sidebar);
+  window.addEventListener('resize', restore);
+  restore();
+}
+enableSidebarResize();
 
 const quickDialog = $('quick-dialog');
 const quickInput = $('quick-input');
@@ -209,8 +338,9 @@ function rememberTab() {
   const tab = noteTabs.get(state.file);
   if (!tab) return;
   tab.editing = state.editing;
+  tab.sourceMode = state.sourceMode;
   tab.scroll = els['file-view'].scrollTop;
-  tab.selection = [els.editor.selectionStart, els.editor.selectionEnd];
+  tab.selection = [editor.selection.anchor, editor.selection.head];
 }
 function renderTabs(focusPath) {
   const strip = $('workspace-tabs');
@@ -269,6 +399,17 @@ async function closeFileTab(path) {
   renderTabs(next || '');
 }
 
+function treeIcon(className, outline) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', className);
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', outline);
+  svg.append(path);
+  return svg;
+}
+
 function renderTree(focusPath) {
   const tree = els['folder-tree'];
   const currentFocus = document.activeElement;
@@ -298,7 +439,7 @@ function renderTree(focusPath) {
         toggle.type = 'button'; toggle.dataset.treePath = entry.path;
         toggle.setAttribute('aria-expanded', String(expanded));
         toggle.setAttribute('aria-label', `${expanded ? 'Chiudi' : 'Espandi'} ${entry.name}`);
-        toggle.textContent = expanded ? '⌄' : '›';
+        toggle.append(treeIcon('tree-chevron', 'M7 4l6 6-6 6'));
         toggle.onclick = () => {
           if (expanded) expandedFolders.delete(entry.path);
           else expandedFolders.add(entry.path);
@@ -308,7 +449,8 @@ function renderTree(focusPath) {
       const label = document.createElement('button');
       label.type = 'button'; label.className = 'tree-label'; label.dataset.treePath = entry.path;
       label.setAttribute('aria-current', active ? 'page' : 'false'); label.title = entry.name;
-      const icon = document.createElement('span'); icon.className = isFolder ? 'tree-folder-icon' : 'tree-file-icon';
+      const icon = isFolder ? treeIcon('tree-folder-icon', 'M2 5a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z') : document.createElement('span');
+      if (!isFolder) icon.className = 'tree-file-icon';
       icon.setAttribute('aria-hidden', 'true');
       const name = document.createElement('span'); name.textContent = isFolder ? entry.name : fileLabel(entry.name);
       label.append(icon, name); row.append(toggle, label);
@@ -369,6 +511,7 @@ function renderBreadcrumbs() {
   }
 }
 function showView(view, editable = false) {
+  if (view !== 'file') noteFind.close();
   state.view = view;
   els['browser-view'].classList.toggle('hidden', view !== 'files');
   els['file-view'].classList.toggle('hidden', view !== 'file');
@@ -404,14 +547,63 @@ async function loadItems(background = false) {
   const next = isDesktop && JSON.stringify([search, folder, data.items]);
   if (background && next === renderedItems) return;
   renderedItems = next;
+  fileList = { folder, search, items: data.items };
   renderItems(data.items, !!search);
 }
+
+function compareItems(a, b) {
+  const { field, direction } = fileSort;
+  const alphabetical = () => fileCollator.compare(a.name, b.name) || fileCollator.compare(a.path, b.path);
+  if (a.type !== b.type) {
+    const folderFirst = field === 'name';
+    return (a.type === 'folder') === folderFirst ? -1 : 1;
+  }
+  if (field === 'size' && a.type === 'folder') return alphabetical();
+  const difference = field === 'name' ? alphabetical()
+    : field === 'size' ? a.size - b.size
+    : a.modifiedAt.localeCompare(b.modifiedAt);
+  return difference ? difference * (direction === 'asc' ? 1 : -1) : alphabetical();
+}
+
+const sortButtons = [...$('browser-view').querySelectorAll('[data-sort]')];
+function updateSortButtons() {
+  for (const button of sortButtons) {
+    const { sort, direction } = button.dataset;
+    const active = fileSort.field === sort;
+    if (direction) {
+      button.setAttribute('aria-pressed', String(active && fileSort.direction === direction));
+    } else if (active) {
+      button.dataset.order = fileSort.direction;
+      button.setAttribute('aria-label', button.textContent + ', ' + sortDescriptions[sort][fileSort.direction]);
+    } else {
+      delete button.dataset.order;
+      button.removeAttribute('aria-label');
+    }
+  }
+}
+for (const button of sortButtons) {
+  button.onclick = () => {
+    const field = button.dataset.sort;
+    const direction = button.dataset.direction || (fileSort.field === field
+      ? (fileSort.direction === 'asc' ? 'desc' : 'asc')
+      : sortFields[field]);
+    fileSort = { field, direction };
+    try { localStorage.setItem(fileSortKey, JSON.stringify(fileSort)); } catch { /* Session only. */ }
+    updateSortButtons();
+    if (fileList?.folder === state.folder && fileList.search === state.search) {
+      renderItems(fileList.items, !!fileList.search);
+    }
+    if (button.dataset.direction) $('file-sort-menu').querySelector('summary').focus({ preventScroll: true });
+  };
+}
+updateSortButtons();
+
 function renderItems(items, searching = false) {
   els.items.replaceChildren();
   els.empty.classList.toggle('hidden', searching || items.length > 0);
   els['search-empty'].classList.toggle('hidden', !searching || items.length > 0);
   if (searching) { els['page-title'].textContent = 'Risultati di ricerca'; els['page-subtitle'].textContent = `${items.length} risultati per “${state.search}”`; els['page-subtitle'].classList.remove('hidden'); }
-  for (const entry of items) {
+  for (const entry of [...items].sort(compareItems)) {
     const row = document.createElement('div'); row.className = 'item-row'; row.tabIndex = 0; row.role = 'button'; row.draggable = true;
     const name = document.createElement('div'); name.className = 'item-name';
     const [symbol, iconClass] = iconFor(entry); const icon = document.createElement('span'); icon.className = `file-icon ${iconClass}`; icon.textContent = symbol;
@@ -441,16 +633,20 @@ async function openFile(entry, { focusTab = false, edit } = {}) {
   if (request !== fileRequest) return false;
   rememberTab();
   const previous = noteTabs.get(entry.path);
-  const tab = previous || { editing: false, scroll: 0, selection: [0, 0] };
+  const tab = previous || { editing: isMarkdown(entry.path), scroll: 0, selection: [0, 0] };
   noteTabs.set(entry.path, tab);
   const editing = file.editable && (edit ?? tab.editing);
-  displayFile(entry, file, editing, editing && !focusTab);
+  if (state.file !== entry.path) noteFind.close();
+  displayFile(entry, file, editing, editing && edit === true && !focusTab, edit === true ? false : tab.sourceMode);
   els['file-view'].scrollTop = tab.scroll;
-  if (editing) els.editor.setSelectionRange(...tab.selection);
+  if (editing) editor.select(...tab.selection);
   if (focusTab) renderTabs(entry.path);
   return true;
 }
-function displayFile(entry, file, edit = false, focusEditor = edit) {
+function displayFile(entry, file, edit = false, focusEditor = edit, sourceMode = false) {
+  cancelAnimationFrame(restoreScrollFrame);
+  previewFile = undefined;
+  activeProperty = null;
   fileSession++;
   staleDraft = false;
   state.file = entry.path; state.folder = parent(entry.path); state.saved = file.content || ''; state.content = state.saved;
@@ -458,16 +654,23 @@ function displayFile(entry, file, edit = false, focusEditor = edit) {
   revealFolder(state.folder);
   renderBreadcrumbs();
   els['file-title'].textContent = fileLabel(entry.name);
-  els.editor.value = state.content;
+  els['file-title'].removeAttribute('data-source-line');
+  const markdownFile = isMarkdown(entry.name);
+  editor.setDocument(state.content, markdownFile);
   els['editor-controls'].classList.toggle('hidden', !file.editable);
   els['binary-preview'].classList.toggle('hidden', file.editable);
-  const isMarkdown = /\.(md|markdown)$/i.test(entry.name);
   $('history-file').classList.toggle('hidden', !file.editable);
-  $('template-file').classList.toggle('hidden', !isMarkdown);
-  els['properties-panel'].classList.toggle('hidden', !isMarkdown);
-  els['links-panel'].classList.toggle('hidden', !isMarkdown);
-  renderProperties();
-  if (isMarkdown) loadLinks(entry.path).catch(handle);
+  $('note-find-open').classList.toggle('hidden', !file.editable);
+  $('source-tab').classList.toggle('hidden', !markdownFile);
+  for (const id of ['template-file', 'note-outline-toggle', 'merge-note', 'links-panel']) {
+    $(id).classList.toggle('hidden', !markdownFile);
+  }
+  if (!markdownFile) {
+    $('note-outline').classList.add('hidden');
+    $('note-outline-toggle').setAttribute('aria-expanded', 'false');
+    if (!file.editable) noteFind.close();
+  }
+  if (markdownFile) loadLinks(entry.path).catch(handle);
   clearAssets(els['binary-preview']);
   els['binary-preview'].replaceChildren();
   if (!file.editable) {
@@ -481,18 +684,104 @@ function displayFile(entry, file, edit = false, focusEditor = edit) {
     } else { const p = document.createElement('p'); p.textContent = 'Questo file non ha un’anteprima. Puoi scaricarlo e aprirlo sul tuo dispositivo.'; els['binary-preview'].append(p); }
   }
   showView('file', file.editable);
-  selectTab(edit, focusEditor);
+  selectTab(edit, focusEditor, sourceMode, false);
+  outline.render();
   updateDirty();
   updateCount();
   closeMobileSidebar();
 }
-function selectTab(edit, focusEditor = edit) {
-  state.editing = edit; els.preview.classList.toggle('hidden', edit || els['editor-controls'].classList.contains('hidden'));
-  els.editor.classList.toggle('hidden', !edit); els['preview-tab'].classList.toggle('selected', !edit); els['edit-tab'].classList.toggle('selected', edit);
-  els['format-toolbar'].classList.toggle('hidden', !edit || !/\.(md|markdown)$/i.test(state.file || ''));
-  els['preview-tab'].setAttribute('aria-pressed', String(!edit));
-  els['edit-tab'].setAttribute('aria-pressed', String(edit));
-  if (!edit) updatePreview(); else if (focusEditor) els.editor.focus({ preventScroll: true });
+function noteViewportTop() {
+  return els['file-view'].getBoundingClientRect().top + $('note-tools').offsetHeight;
+}
+
+function propertyAnchor(y) {
+  if (els['properties-panel'].classList.contains('hidden')) return;
+  for (const row of els['properties-list'].children) {
+    const rect = row.getBoundingClientRect();
+    if (rect.top <= y && y < rect.bottom) {
+      return { line: Number(row.dataset.propertyLine) + 2, fraction: (y - rect.top) / rect.height };
+    }
+  }
+}
+
+function readingAnchor(y) {
+  const top = els.preview.getBoundingClientRect().top;
+  if (y < top) return { offset: top - y };
+  const lines = els.preview.querySelectorAll('[data-source-line]');
+  // The renderer emits these in document order. Find the first line crossing the viewport.
+  let low = 0, high = lines.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (lines[mid].getBoundingClientRect().bottom <= y) low = mid + 1;
+    else high = mid;
+  }
+  const element = lines[low] || lines[lines.length - 1];
+  if (!element) return { offset: top - y };
+  const rect = element.getBoundingClientRect();
+  const fraction = Math.max(0, Math.min(1, (y - rect.top) / (rect.height || 1)));
+  return { line: Number(element.dataset.sourceLine), fraction, offset: rect.top + rect.height * fraction - y };
+}
+
+function readingAnchorY({ line, fraction = 0 }) {
+  let element = els.preview.querySelector('[data-source-line="' + line + '"]');
+  if (!element && line !== undefined) {
+    const lines = [...els.preview.querySelectorAll('[data-source-line]')];
+    element = lines.find(node => Number(node.dataset.sourceLine) > line) || lines.at(-1);
+    fraction = 0;
+  }
+  const rect = (element || els.preview).getBoundingClientRect();
+  return rect.top + rect.height * fraction;
+}
+
+function selectTab(edit, focusEditor = edit, sourceMode = state.sourceMode, preserveScroll = false) {
+  if (preserveScroll && state.editing === edit && (!edit || state.sourceMode === sourceMode)) return;
+  cancelAnimationFrame(restoreScrollFrame);
+  const scroll = els['file-view'];
+  const referenceY = noteViewportTop();
+  const anchor = preserveScroll && scroll.scrollTop > 1
+    ? propertyAnchor(referenceY) || (state.editing ? editor.anchorAt(referenceY) : readingAnchor(referenceY))
+    : null;
+  const markdownFile = isMarkdown(state.file);
+  state.editing = edit;
+  state.sourceMode = sourceMode ?? false;
+  editor.setLive(edit && markdownFile && !state.sourceMode);
+  els['properties-panel'].classList.toggle('hidden', !markdownFile || (edit && state.sourceMode));
+  if (activeProperty) activeProperty.blur();
+  renderProperties();
+  els.preview.classList.toggle('hidden', edit || els['editor-controls'].classList.contains('hidden'));
+  els.editor.classList.toggle('hidden', !edit);
+  els['format-toolbar'].classList.toggle('hidden', !edit || !markdownFile);
+  $('extract-note').classList.toggle('hidden', !edit || !markdownFile);
+  for (const [id, selected] of [['preview-tab', !edit], ['edit-tab', edit && !state.sourceMode], ['source-tab', edit && state.sourceMode]]) {
+    $(id).classList.toggle('selected', selected);
+    $(id).setAttribute('aria-pressed', String(selected));
+  }
+  if (!edit) {
+    noteFind.stopReplacing();
+    updatePreview();
+  } else {
+    noteFind.refresh();
+    if (focusEditor) editor.focus();
+  }
+  if (preserveScroll) {
+    const restore = () => {
+      if (!anchor) { scroll.scrollTop = 0; return; }
+      const property = (!edit || !state.sourceMode) && anchor.line !== undefined
+        ? els['properties-list'].querySelector('[data-property-line="' + (anchor.line - 2) + '"]')
+        : null;
+      const rect = property?.getBoundingClientRect();
+      const y = rect ? rect.top + rect.height * (anchor.fraction || 0) : edit ? editor.anchorY(anchor) : readingAnchorY(anchor);
+      scroll.scrollTop += y - noteViewportTop() - (anchor.offset || 0);
+    };
+    restore();
+    // A hidden editor has an estimated layout until its viewport is measured again.
+    if (edit) {
+      restoreScrollFrame = requestAnimationFrame(() => {
+        restore();
+        restoreScrollFrame = requestAnimationFrame(restore);
+      });
+    }
+  }
 }
 async function save() {
   if (saving || !dirty() || staleDraft) return;
@@ -504,7 +793,6 @@ async function save() {
     const result = await saving;
     if (state.file !== path || fileSession !== session) return;
     state.saved = content; state.modifiedAt = result.modifiedAt; state.contentHash = result.contentHash || '';
-    renderProperties();
     if (/\.(md|markdown)$/i.test(path)) loadLinks(path).catch(handle);
     notice(isDesktop ? 'Salvato sul Mac' : 'Nota salvata');
   } catch (error) {
@@ -538,25 +826,106 @@ async function setAsset(node, entry) {
   node.dataset.blobUrl = URL.createObjectURL(new Blob([bytes], { type }));
   node.src = node.dataset.blobUrl;
 }
-function updatePreview() {
-  clearAssets(els.preview);
-  els.preview.innerHTML = renderMarkdown(state.content);
-  const first = els.preview.firstElementChild;
-  if (first?.matches('h1') && first.textContent.trim() === els['file-title'].textContent) first.remove();
-  for (const img of els.preview.querySelectorAll('[data-brain-asset]')) {
-    api(`/api/resolve?from=${encodeURIComponent(state.file || '')}&target=${encodeURIComponent(img.dataset.brainAsset)}`)
-      .then(({ item }) => { if (/\.(png|jpe?g|gif|webp)$/i.test(item.name)) return setAsset(img, item); img.replaceWith(document.createTextNode(img.alt)); })
-      .catch(() => img.replaceWith(document.createTextNode(`Immagine non trovata: ${img.alt}`)));
+async function resolveImage(img) {
+  try {
+    const { item } = await api('/api/resolve?from=' + encodeURIComponent(state.file || '') + '&target=' + encodeURIComponent(img.dataset.brainAsset));
+    if (!img.isConnected) return;
+    if (/\.(png|jpe?g|gif|webp)$/i.test(item.name)) {
+      await setAsset(img, item);
+      return;
+    }
+    img.replaceWith(document.createTextNode(img.alt));
+  } catch {
+    if (!img.isConnected) return;
+    img.replaceWith(document.createTextNode('Immagine non trovata: ' + img.alt));
   }
+  noteFind.refresh();
 }
-function renderProperties() {
-  els['properties-list'].replaceChildren();
-  if (!/\.(md|markdown)$/i.test(state.file || '')) return;
-  const props = parseProperties(state.content);
-  for (const key of ['tags', 'stato', 'data']) {
-    const value = props[key]; if (!value || (Array.isArray(value) && !value.length)) continue;
-    const chip = document.createElement('span'); chip.className = 'property-chip'; chip.textContent = `${key}: ${Array.isArray(value) ? value.join(', ') : value}`; els['properties-list'].append(chip);
+
+function updatePreview() {
+  if (previewFile !== state.file || previewContent !== state.content) {
+    previewFile = state.file;
+    previewContent = state.content;
+    clearAssets(els.preview);
+    els.preview.innerHTML = renderMarkdown(state.content);
+    const first = els.preview.firstElementChild;
+    const title = els['file-title'];
+    title.removeAttribute('data-source-line');
+    if (first?.matches('h1') && first.textContent.trim() === title.textContent) {
+      title.dataset.sourceLine = first.dataset.sourceLine;
+      first.remove();
+    }
+    for (const img of els.preview.querySelectorAll('[data-brain-asset]')) resolveImage(img);
   }
+  noteFind.refresh();
+}
+function editPropertyLine(button, row) {
+  const field = document.createElement('textarea');
+  field.className = 'property-source';
+  field.rows = 1;
+  field.value = row.source;
+  field.setAttribute('aria-label', row.label ? `Modifica proprietà ${row.label}` : 'Modifica riga delle proprietà');
+  field.style.height = button.getBoundingClientRect().height + 'px';
+  activeProperty = field;
+  button.replaceWith(field);
+  let end = row.to;
+  field.oninput = () => {
+    const line = field.value.replace(/[\r\n]+/g, ' ');
+    if (field.value !== line) field.value = line;
+    editor.replace({ from: row.from, to: end, insert: line });
+    end = row.from + line.length;
+  };
+  field.onblur = () => {
+    if (activeProperty !== field) return;
+    activeProperty = null;
+    propertiesSnapshot = null;
+    renderProperties();
+  };
+  field.onkeydown = event => {
+    if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const container = field.parentElement;
+    field.blur();
+    container?.querySelector('button')?.focus({ preventScroll: true });
+  };
+  field.focus({ preventScroll: true });
+  field.setSelectionRange(row.source.length, row.source.length);
+}
+
+function renderProperties() {
+  if (activeProperty) return;
+  const list = els['properties-list'];
+  const { raw, start } = frontmatter(isMarkdown(state.file) ? editor.text : '');
+  const editable = state.editing && !state.sourceMode;
+  if (propertiesSnapshot?.raw === raw && propertiesSnapshot.start === start && propertiesSnapshot.editable === editable) return;
+  propertiesSnapshot = { raw, start, editable };
+
+  const existing = new Map([...list.children].map(element => [Number(element.dataset.propertyLine), element]));
+  let next = list.firstElementChild;
+  for (const row of propertyRows(raw, start)) {
+    const element = existing.get(row.index) || document.createElement('div');
+    element.className = 'property-line';
+    element.dataset.propertyLine = row.index;
+    existing.delete(row.index);
+    if (element !== next) list.insertBefore(element, next);
+    next = element.nextElementSibling;
+
+    let control = element.firstElementChild;
+    if (control?.tagName !== (editable ? 'BUTTON' : 'DIV')) {
+      control = document.createElement(editable ? 'button' : 'div');
+      if (editable) control.type = 'button';
+      control.className = 'property-display';
+      const name = document.createElement('span'); name.className = 'property-name';
+      const value = document.createElement('span'); value.className = 'property-value';
+      control.append(name, value);
+      element.replaceChildren(control);
+    }
+    if (control.firstChild.textContent !== row.label) control.firstChild.textContent = row.label;
+    if (control.lastChild.textContent !== row.value) control.lastChild.textContent = row.value;
+    if (editable) control.onclick = () => editPropertyLine(control, row);
+  }
+  for (const element of existing.values()) element.remove();
 }
 async function loadLinks(path) {
   const data = await api(`/api/links?path=${encodeURIComponent(path)}`);
@@ -584,7 +953,21 @@ function dialog({ eyebrow = 'AZIONE', title, description = '', fields = [], subm
     else { input.type = field.type || 'text'; input.value = field.value || ''; input.placeholder = field.placeholder || ''; }
     els['dialog-fields'].append(label, input);
   }
-  els['dialog-form'].onsubmit = async e => { e.preventDefault(); try { const values = Object.fromEntries(new FormData(els['dialog-form'])); await onSubmit(values); els.dialog.close(); } catch (err) { handle(err); } };
+  els['dialog-form'].onsubmit = async event => {
+    event.preventDefault();
+    const submitButton = els['dialog-submit'];
+    if (submitButton.disabled) return;
+    submitButton.disabled = true;
+    try {
+      const values = Object.fromEntries(new FormData(els['dialog-form']));
+      await onSubmit(values);
+      els.dialog.close();
+    } catch (err) {
+      handle(err);
+    } finally {
+      submitButton.disabled = false;
+    }
+  };
   els.dialog.showModal(); els['dialog-fields'].querySelector('input,select')?.focus();
 }
 function validateName(name) {
@@ -632,6 +1015,59 @@ async function newNote(destination = state.folder, name = '') {
     });
   } catch (error) { handle(error); }
 }
+async function compose(action, path, destination, selection = {}) {
+  if (state.file !== path) throw new Error('Riapri la nota per continuare.');
+  if (saving) await saving;
+  if (dirty()) await save();
+  if (dirty() || state.file !== path) throw new Error('Salva la nota prima di continuare.');
+  await json('POST', '/api/note-compose', {
+    action, from: path, to: destination, modifiedAt: state.modifiedAt, contentHash: state.contentHash, ...selection
+  });
+  if (action === 'merge') noteTabs.delete(path);
+  await refreshTree();
+  if (state.file === path) await openFile({ path: destination, name: pathName(destination) }, { edit: true });
+  notice(action === 'merge' ? 'Note unite. L’originale è nel cestino.' : 'Selezione estratta in una nuova nota.');
+}
+
+function extractNote() {
+  const path = state.file;
+  const { from, to } = editor.selection;
+  const selection = editor.text.slice(from, to);
+  if (!selection.trim()) {
+    notice('Seleziona il testo da estrarre.', true);
+    editor.focus();
+    return;
+  }
+  dialog({
+    eyebrow: 'NOTA', title: 'Estrai selezione',
+    description: 'Crea una nota nella stessa cartella. Il passaggio selezionato sarà sostituito da un link.',
+    fields: [{ name: 'name', label: 'Nome della nuova nota' }],
+    submit: 'Estrai selezione',
+    async onSubmit({ name }) {
+      const title = validateName(name);
+      const filename = isMarkdown(title) ? title : title + '.md';
+      await compose('extract', path, join(parent(path), filename), { start: from, end: to });
+    }
+  });
+}
+
+function mergeNote() {
+  const path = state.file;
+  const options = catalog.filter(entry => isMarkdown(entry.path) && entry.path !== path)
+    .map(entry => ({ value: entry.path, label: entry.path }));
+  if (!options.length) {
+    notice('Serve un’altra nota Markdown in cui unire questa nota.', true);
+    return;
+  }
+  dialog({
+    eyebrow: 'NOTA', title: 'Unisci note',
+    description: 'Il testo verrà aggiunto alla nota scelta. La nota originale sarà spostata nel cestino.',
+    fields: [{ name: 'destination', label: 'Nota di destinazione', options: [{ value: '', label: 'Scegli una nota' }, ...options] }],
+    submit: 'Unisci note',
+    async onSubmit({ destination }) { await compose('merge', path, destination); }
+  });
+}
+
 function rebasePath(path, from, to) { return path === from ? to : path?.startsWith(from + '/') ? to + path.slice(from.length) : path; }
 function relocateView(from, to) {
   const previousFile = state.file;
@@ -787,20 +1223,32 @@ function editProperties() {
     { name: 'tags', label: 'Tag (separati da virgola)', value: Array.isArray(props.tags) ? props.tags.join(', ') : props.tags || '', required: false },
     { name: 'stato', label: 'Stato', value: props.stato || '', required: false },
     { name: 'data', label: 'Data', value: props.data || '', type: 'date', required: false }
-  ], submit: 'Applica', onSubmit: async values => { state.content = updateProperties(state.content, values); els.editor.value = state.content; updateDirty(); scheduleAutosave(); scheduleCount(); renderProperties(); updatePreview(); notice(isDesktop ? 'Proprietà aggiornate' : 'Proprietà aggiornate: salva la nota per confermare'); } });
+  ], submit: 'Applica', onSubmit: async values => { editor.replaceDocument(updateProperties(state.content, values)); updatePreview(); notice(isDesktop ? 'Proprietà aggiornate' : 'Proprietà aggiornate: salva la nota per confermare'); } });
 }
 function insertText(text, selectionOffset = text.length) {
-  const editor = els.editor; const start = editor.selectionStart, end = editor.selectionEnd;
-  editor.setRangeText(text, start, end, 'end'); editor.focus(); editor.setSelectionRange(start + selectionOffset, start + selectionOffset);
-  state.content = editor.value; updateDirty(); scheduleAutosave(); scheduleCount();
+  const { from, to } = editor.selection;
+  editor.replace({ from, to, insert: text }, from + selectionOffset);
+  editor.focus();
 }
 function formatSelection(kind) {
-  const editor = els.editor; const selected = editor.value.slice(editor.selectionStart, editor.selectionEnd);
+  const cell = document.activeElement;
+  if (cell.matches('.live-table textarea')) {
+    const selected = cell.value.slice(cell.selectionStart, cell.selectionEnd);
+    const templates = { bold: ['**', '**'], italic: ['*', '*'], link: ['[[', ']]'] };
+    if (templates[kind]) {
+      const [open, close] = templates[kind];
+      cell.setRangeText(open + (selected || 'testo') + close, cell.selectionStart, cell.selectionEnd, 'end');
+      cell.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return;
+  }
+  const selected = editor.text.slice(editor.selection.from, editor.selection.to);
   if (kind === 'bold') insertText(`**${selected || 'testo'}**`, selected ? selected.length + 4 : 2);
   else if (kind === 'italic') insertText(`*${selected || 'testo'}*`, selected ? selected.length + 2 : 1);
   else if (kind === 'heading') insertText(`# ${selected || 'Titolo'}`);
   else if (kind === 'list') insertText(`- ${selected || 'Voce'}`);
   else if (kind === 'task') insertText(`- [ ] ${selected || 'Attività'}`);
+  else if (kind === 'table') insertText('\n\n| Colonna 1 | Colonna 2 |\n| --- | --- |\n|   |   |\n\n');
   else if (kind === 'link') insertText(`[[${selected || 'Nome nota'}]]`, selected ? selected.length + 4 : 2);
 }
 async function attachFiles(files) {
@@ -814,7 +1262,7 @@ async function attachFiles(files) {
     catch (e) { if (!/exist|exists|EEXIST/i.test(e.message)) throw e; path = join(folder, `${Date.now()}-${name}`); await api(`/api/upload?path=${encodeURIComponent(path)}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }); }
     const relative = `Allegati/${pathName(path)}`;
     const markup = /\.(png|jpe?g|gif|webp)$/i.test(name) ? `![${name}](${relative})` : `[${name}](${relative})`;
-    insertText(`${els.editor.value && !els.editor.value.endsWith('\n') ? '\n' : ''}${markup}\n`);
+    insertText(`${editor.text && !editor.text.endsWith('\n') ? '\n' : ''}${markup}\n`);
   }
   await refreshTree(); notice(isDesktop ? 'Allegato inserito nella nota' : 'Allegato inserito nella nota: salva per confermare');
 }
@@ -828,11 +1276,14 @@ $('backup-close').onclick = () => els['backup-dialog'].close(); $('backup-now').
 $('history-close').onclick = () => els['history-dialog'].close(); $('history-file').onclick = openHistory;
 els['history-restore'].onclick = async () => { if (!state.selectedVersion || !confirmLeave()) return; try { const path = state.file; await json('POST', '/api/versions/restore', { id: state.selectedVersion }); els['history-dialog'].close(); state.saved = state.content; const items = (await api(`/api/items?path=${encodeURIComponent(parent(path))}`)).items; await openFile(items.find(item => item.path === path)); notice('Versione ripristinata'); } catch (e) { handle(e); } };
 $('edit-properties').onclick = editProperties;
+$('extract-note').onclick = extractNote;
+$('merge-note').onclick = mergeNote;
 $('template-file').onclick = () => dialog({ eyebrow: 'MODELLI', title: 'Salva come modello', description: 'Il contenuto della nota sarà disponibile quando crei nuove note. Puoi usare {{title}} e {{date}} come segnaposto.', fields: [{ name: 'name', label: 'Nome del modello', value: pathName(state.file).replace(/\.md$/i, '') }], submit: 'Salva modello', onSubmit: async ({ name }) => { await json('POST', '/api/templates', { name: validateName(name), content: state.content }); notice('Modello salvato'); } });
 $('upload-folder-button').onclick = () => $('upload-folder-input').click(); $('upload-folder-input').onchange = () => { upload([...$('upload-folder-input').files]); $('upload-folder-input').value = ''; };
 $('upload-button').onclick = () => els['upload-input'].click(); els['upload-input'].onchange = () => { upload([...els['upload-input'].files]); els['upload-input'].value = ''; };
-$('preview-tab').onclick = () => selectTab(false); $('edit-tab').onclick = () => selectTab(true);
-els.editor.oninput = () => { state.content = els.editor.value; updateDirty(); scheduleAutosave(); scheduleCount(); };
+$('preview-tab').onclick = () => selectTab(false, false, state.sourceMode, true);
+$('edit-tab').onclick = () => selectTab(true, false, false, true);
+$('source-tab').onclick = () => selectTab(true, false, true, true);
 $('save-button').onclick = () => save().catch(handle);
 $('save-draft-copy').onclick = async () => {
   const { file, content } = state;
@@ -855,6 +1306,9 @@ $('save-draft-copy').onclick = async () => {
     notice('Bozza salvata in una copia locale');
   } catch (error) { handle(error); }
 };
+els['format-toolbar'].onmousedown = event => {
+  if (document.activeElement.matches('.live-table textarea')) event.preventDefault();
+};
 els['format-toolbar'].onclick = e => { const button = e.target.closest('[data-format]'); if (button) formatSelection(button.dataset.format); };
 $('attach-button').onclick = () => $('attachment-input').click(); $('attachment-input').onchange = () => { attachFiles([...$('attachment-input').files]).catch(handle); $('attachment-input').value = ''; };
 els.editor.ondragover = e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); };
@@ -874,15 +1328,28 @@ els.search.oninput = () => {
   }, 200);
 };
 document.addEventListener('keydown', event => {
-  if (!event.metaKey && !event.ctrlKey) return;
+  if ((!event.metaKey && !event.ctrlKey) || event.isComposing || editor.composing) return;
   const key = event.key.toLowerCase();
+  if (state.view === 'file' && state.file && !els['editor-controls'].classList.contains('hidden')
+    && !els.app.classList.contains('hidden') && !document.querySelector('dialog[open]')) {
+    if (key === 'f' && !event.shiftKey) {
+      event.preventDefault();
+      noteFind.open(event.altKey);
+      return;
+    }
+    if (key === 'h' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      noteFind.open(true);
+      return;
+    }
+  }
   if (key === 'k' && !els.app.classList.contains('hidden')) {
     event.preventDefault();
     if ($('quick-dialog').open) $('quick-dialog').close();
     else if (!document.querySelector('dialog[open]')) openQuick();
   }
-  if (key === 's' && state.file) { event.preventDefault(); save().catch(handle); }
-  if (state.editing && event.target === els.editor && ['b', 'i'].includes(key)) {
+  if (key === 's' && state.file && !els.dialog.open) { event.preventDefault(); save().catch(handle); }
+  if (state.editing && els.editor.contains(event.target) && ['b', 'i'].includes(key)) {
     event.preventDefault();
     formatSelection(key === 'b' ? 'bold' : 'italic');
   }
@@ -897,7 +1364,11 @@ for (const menu of document.querySelectorAll('.action-menu')) {
   });
 }
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  if (event.key !== 'Escape' || document.querySelector('dialog[open]') || event.isComposing) return;
+  if (noteFind.close({ focus: true })) {
+    event.preventDefault();
+    return;
+  }
   closeContextMenu();
   const menu = document.querySelector('.action-menu[open]');
   if (menu) { menu.open = false; menu.querySelector('summary').focus(); }
@@ -937,15 +1408,53 @@ async function refreshLocalView() {
     return;
   }
   if (isCurrent() && ((current.contentHash || '') !== contentHash || current.modifiedAt !== modifiedAt)) {
-    const { selectionStart, selectionEnd } = els.editor;
-    const wasFocused = document.activeElement === els.editor;
+    const { anchor, head } = editor.selection;
+    const wasFocused = editor.focused;
     const scroll = els['file-view'].scrollTop;
-    displayFile({ ...current, name: pathName(file) }, current, editing, wasFocused);
+    displayFile({ ...current, name: pathName(file) }, current, editing, wasFocused, state.sourceMode);
     els['file-view'].scrollTop = scroll;
-    if (editing) els.editor.setSelectionRange(selectionStart, selectionEnd);
+    if (editing) editor.select(anchor, head);
   }
 }
 
+for (const key of ['theme', 'accent']) {
+  const select = $('appearance-' + key);
+  try {
+    const saved = localStorage.getItem('brain.' + key);
+    if (Array.from(select.options).some(option => option.value === saved)) select.value = saved;
+  } catch { /* Preferences still apply to this session. */ }
+  document.documentElement.dataset[key] = select.value;
+  select.onchange = () => {
+    document.documentElement.dataset[key] = select.value;
+    try { localStorage.setItem('brain.' + key, select.value); } catch { /* Session only. */ }
+  };
+}
+$('appearance-button').onclick = () => $('appearance-dialog').showModal();
+
+function enableDocumentWidth() {
+  const key = 'brain.document-width';
+  const slider = $('document-width');
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved !== null && Number.isFinite(Number(saved))) slider.value = saved;
+  } catch { /* The slider still works when storage is unavailable. */ }
+
+  function applyWidth() {
+    const width = slider.valueAsNumber;
+    els['file-view'].style.setProperty('--document-width-extension', width / 100);
+    const label = width === 0 ? 'Larghezza di lettura' : width === 100 ? 'Tutto lo spazio disponibile' : `${width}% dell’estensione`;
+    slider.setAttribute('aria-valuetext', label);
+  }
+
+  slider.addEventListener('input', applyWidth);
+  slider.addEventListener('change', () => {
+    try { localStorage.setItem(key, slider.value); } catch { /* Keep the current width. */ }
+  });
+  applyWidth();
+  $('document-width-menu').classList.remove('hidden');
+}
+
+enableDocumentWidth();
 if (isDesktop) {
   $('backup-description').textContent = 'Crea una copia dell’archivio in una cartella separata.';
   let closing = false;

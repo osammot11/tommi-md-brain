@@ -7,3 +7,5 @@ coverage/
 /src-tauri/binaries/
 /src-tauri/gen/
 /src-tauri/target/
+
+/public/editor-deps.js

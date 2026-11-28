@@ -86,6 +86,39 @@ test('flusso file e protezioni principali', async () => {
     assert.equal(trash[0].path, 'Idea.md');
     assert.equal((await request('POST', '/api/trash/restore', { id: trash[0].id }, cookie)).status, 200);
     assert.equal(await readFile(join(dataDir, 'Idea.md'), 'utf8'), '# Idea');
+    const original = '---\r\ntags: [progetto]\r\n---\r\n\r\n# Nota\r\n\r\nEstratto\r\nContinua';
+    const source = await request('POST', '/api/files', { path: 'Progetti/Nota.md', content: original }, cookie);
+    const target = await request('POST', '/api/files', { path: 'Destinazione.md', content: '# Destinazione' }, cookie);
+    assert.equal(source.status, 201);
+    assert.equal(target.status, 201);
+    const sourceText = original.replaceAll('\r\n', '\n');
+    const start = sourceText.indexOf('Estratto');
+    const extract = {
+      action: 'extract', from: 'Progetti/Nota.md', to: 'Progetti/Brano.md',
+      start, end: start + 'Estratto\n'.length, modifiedAt: source.data.modifiedAt
+    };
+    assert.equal((await request('POST', '/api/note-compose', { ...extract, modifiedAt: 'stale' }, cookie)).status, 409);
+    assert.equal((await request('POST', '/api/note-compose', { ...extract, start: 0 }, cookie)).status, 400);
+    assert.equal((await request('POST', '/api/note-compose', extract, cookie)).status, 200);
+    const extracted = await readFile(join(dataDir, 'Progetti/Brano.md'), 'utf8');
+    assert.equal(extracted, 'Estratto\r\n');
+    const updated = (await request('GET', '/api/file?path=Progetti%2FNota.md', undefined, cookie)).data;
+    assert.equal(updated.content, original.replace('Estratto', '[[Brano.md|Brano]]'));
+    assert.equal((await request('POST', '/api/note-compose', { ...extract, modifiedAt: updated.modifiedAt }, cookie)).status, 409);
+    assert.equal(await readFile(join(dataDir, 'Progetti/Nota.md'), 'utf8'), updated.content);
+
+    const referring = '[[Progetti/Nota#Nota|origine]]\n\n\x60[[Progetti/Nota]]\x60';
+    assert.equal((await request('POST', '/api/files', { path: 'Rinvio.md', content: referring }, cookie)).status, 201);
+    assert.equal((await request('POST', '/api/note-compose', {
+      action: 'merge', from: 'Progetti/Nota.md', to: 'Destinazione.md', modifiedAt: updated.modifiedAt
+    }, cookie)).status, 200);
+    assert.match(await readFile(join(dataDir, 'Destinazione.md'), 'utf8'), /# Destinazione[\s\S]*tags: \[progetto\][\s\S]*\[\[Progetti\/Brano.md\|Brano\]\]/);
+    assert.equal(await readFile(join(dataDir, 'Rinvio.md'), 'utf8'), referring.replace('Progetti/Nota#Nota', 'Destinazione.md#Nota'));
+    const originalInTrash = (await request('GET', '/api/trash', undefined, cookie)).data.items.find(item => item.path === 'Progetti/Nota.md');
+    assert.ok(originalInTrash);
+    assert.equal((await request('POST', '/api/trash/restore', { id: originalInTrash.id }, cookie)).status, 200);
+    assert.equal(await readFile(join(dataDir, 'Progetti/Nota.md'), 'utf8'), updated.content);
+
     const backup = await request('POST', '/api/backups', {}, cookie);
     assert.equal(backup.status, 201);
     assert.equal((await readdir(join(backupDir, backup.data.id))).includes('Idea.md'), true);

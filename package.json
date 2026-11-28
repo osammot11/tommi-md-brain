@@ -9,13 +9,21 @@
     "test": "node --test",
     "desktop:dev": "npx --yes @tauri-apps/cli@2.12.4 dev --no-dev-server",
     "desktop:build": "npx --yes @tauri-apps/cli@2.12.4 build --bundles app",
-    "rag": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning rag/cli.js"
+    "rag": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning rag/cli.js",
+    "build:editor": "node scripts/build-editor.js",
+    "postinstall": "npm run build:editor"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "@modelcontextprotocol/sdk": "^1.32.1",
+    "esbuild": "^0.28.2",
     "js-tiktoken": "^1.0.21",
     "zod": "^4.6.5"
   }
