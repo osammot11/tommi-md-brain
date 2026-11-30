@@ -351,6 +351,28 @@ fn url_query(path: &str) -> String {
 }
 
 #[tauri::command]
+async fn copy_path(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut child = Command::new("/usr/bin/pbcopy")
+            .env("LC_ALL", "en_US.UTF-8")
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(display_error)?;
+        let mut input = child.stdin.take().ok_or("Appunti non disponibili")?;
+        let written = input.write_all(path.as_bytes());
+        drop(input);
+        let status = child.wait().map_err(display_error)?;
+        written.map_err(display_error)?;
+        if !status.success() {
+            return Err("Impossibile copiare il percorso negli appunti".into());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(display_error)?
+}
+
+#[tauri::command]
 fn close_desktop(app: AppHandle) {
     app.exit(0);
 }
@@ -366,7 +388,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             desktop_settings, choose_vault, open_vault, configure_cloud, sync_now, local_api,
-            export_file, close_desktop
+            export_file, copy_path, close_desktop
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

@@ -1156,6 +1156,7 @@ function showContextMenu(entry, x, y) {
   closeContextMenu();
   const options = [
     { label: 'Apri', action: () => entry.type === 'folder' ? navigate(entry.path) : openFile(entry) },
+    { label: 'Copia percorso', action: () => copyPath(entry.path) },
     ...(entry.type === 'folder' ? [
       { label: 'Nuova nota qui', action: () => newNote(entry.path) },
       { label: 'Nuova sottocartella', action: () => newFolder(entry.path) }
@@ -1175,6 +1176,16 @@ function showContextMenu(entry, x, y) {
   els['context-menu'].style.left = `${Math.max(8, Math.min(x, window.innerWidth - bounds.width - 8))}px`;
   els['context-menu'].style.top = `${Math.max(8, Math.min(y, window.innerHeight - bounds.height - 8))}px`;
   els['context-menu'].querySelector('button')?.focus();
+}
+async function copyPath(path) {
+  try {
+    if (isDesktop) await native('copy_path', { path });
+    else await navigator.clipboard.writeText(path);
+  } catch {
+    notice('Impossibile copiare il percorso negli appunti.', true);
+    return;
+  }
+  notice('Percorso copiato negli appunti.');
 }
 function download(path) {
   if (isDesktop) { native('export_file', { path }).catch(handle); return; }
@@ -1341,6 +1352,7 @@ els.editor.ondragover = e => { if ([...e.dataTransfer.types].includes('Files')) 
 els.editor.ondrop = e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.stopPropagation(); dragDepth = 0; els['drop-overlay'].classList.add('hidden'); attachFiles([...e.dataTransfer.files]).catch(handle); } };
 $('rename-file').onclick = () => renameEntry({ path: state.file, name: pathName(state.file), type: 'file' });
 $('move-file').onclick = () => moveDialog({ path: state.file, name: pathName(state.file), type: 'file' });
+$('copy-file-path').onclick = () => copyPath(state.file);
 $('download-file').onclick = () => download(state.file); $('delete-file').onclick = () => deleteEntry({ path: state.file, name: pathName(state.file), type: 'file' });
 let searchTimer;
 els.search.oninput = () => {
