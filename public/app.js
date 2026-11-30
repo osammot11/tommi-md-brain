@@ -3,6 +3,7 @@ import { renderMarkdown, frontmatter, propertyRows, parseProperties, updatePrope
 import { createEditor } from './editor.js';
 import { createNoteFind } from './note-find.js';
 import { createNoteOutline } from './note-outline.js';
+import { createNoteGraph } from './note-graph.js';
 import { desktopBytes, enableDesktop, isDesktop, native } from './desktop.js';
 
 const $ = id => document.getElementById(id);
@@ -18,6 +19,8 @@ if (isDesktop) document.documentElement.classList.add('is-desktop');
 const localChanges = new Set(['/api/file', '/api/files', '/api/folders', '/api/items', '/api/move', '/api/upload', '/api/trash/restore', '/api/versions/restore', '/api/note-compose']);
 let scheduleSync, autosaveTimer, saving, staleDraft = false, fileRequest = 0, fileSession = 0;
 let renderedItems, renderedTrash;
+let graphScope = '';
+const noteGraph = createNoteGraph($('graph-view'), { openNote: entry => openFile(entry).catch(handle) });
 let fileList;
 const fileSortKey = 'brain.file-sort';
 const sortFields = { name: 'asc', modifiedAt: 'desc', size: 'desc' };
@@ -516,10 +519,29 @@ function showView(view, editable = false) {
   els['browser-view'].classList.toggle('hidden', view !== 'files');
   els['file-view'].classList.toggle('hidden', view !== 'file');
   els['trash-view'].classList.toggle('hidden', view !== 'trash');
+  $('graph-view').classList.toggle('hidden', view !== 'graph');
   $('document-status').classList.toggle('hidden', view !== 'file' || !editable);
   $('trash-button').classList.toggle('active', view === 'trash');
+  $('graph-button').classList.toggle('active', view === 'graph');
+  $('graph-button').setAttribute('aria-current', view === 'graph' ? 'page' : 'false');
   renderTree();
   renderTabs();
+}
+async function showGraph(scope = '') {
+  const request = ++fileRequest;
+  if (!await mayLeaveFile() || request !== fileRequest) return;
+  rememberTab();
+  state.file = null;
+  graphScope = scope;
+  showView('graph');
+  closeMobileSidebar();
+  noteGraph.loading(scope);
+  try {
+    const data = await api('/api/graph');
+    if (request === fileRequest) noteGraph.show(data);
+  } catch (error) {
+    if (request === fileRequest) noteGraph.error(error.message || 'Impossibile caricare il grafo');
+  }
 }
 function updateBrowserHeading() {
   els['page-title'].textContent = pathName(state.folder);
@@ -662,7 +684,7 @@ function displayFile(entry, file, edit = false, focusEditor = edit, sourceMode =
   $('history-file').classList.toggle('hidden', !file.editable);
   $('note-find-open').classList.toggle('hidden', !file.editable);
   $('source-tab').classList.toggle('hidden', !markdownFile);
-  for (const id of ['template-file', 'note-outline-toggle', 'merge-note', 'links-panel']) {
+  for (const id of ['template-file', 'note-outline-toggle', 'merge-note', 'graph-note', 'links-panel']) {
     $(id).classList.toggle('hidden', !markdownFile);
   }
   if (!markdownFile) {
@@ -1272,6 +1294,10 @@ $('logout-button').onclick = async () => { if (!confirmLeave()) return; await ap
 $('home-button').onclick = () => navigate('', { keepSidebar: true }).catch(handle); $('sidebar-new-folder').onclick = () => newFolder(); $('collapse-folders').onclick = collapseAllFolders; $('new-button').onclick = () => newNote(); $('empty-new').onclick = () => newNote();
 $('subfolder-button').onclick = () => newFolder();
 $('trash-button').onclick = () => showTrashPage().catch(handle); $('backups-button').onclick = openBackups;
+$('graph-button').onclick = () => showGraph().catch(handle);
+$('graph-global').onclick = () => showGraph().catch(handle);
+$('graph-refresh').onclick = () => showGraph(graphScope).catch(handle);
+$('graph-note').onclick = () => { if (isMarkdown(state.file)) showGraph(state.file).catch(handle); };
 $('backup-close').onclick = () => els['backup-dialog'].close(); $('backup-now').onclick = async () => { try { $('backup-now').disabled = true; await json('POST', '/api/backups', {}); els['backup-dialog'].close(); await openBackups(); notice('Backup creato'); } catch (e) { handle(e); } finally { $('backup-now').disabled = false; } };
 $('history-close').onclick = () => els['history-dialog'].close(); $('history-file').onclick = openHistory;
 els['history-restore'].onclick = async () => { if (!state.selectedVersion || !confirmLeave()) return; try { const path = state.file; await json('POST', '/api/versions/restore', { id: state.selectedVersion }); els['history-dialog'].close(); state.saved = state.content; const items = (await api(`/api/items?path=${encodeURIComponent(parent(path))}`)).items; await openFile(items.find(item => item.path === path)); notice('Versione ripristinata'); } catch (e) { handle(e); } };

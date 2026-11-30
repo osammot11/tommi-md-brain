@@ -300,7 +300,7 @@ async fn local_api(state: State<'_, Desktop>, request: Request<'_>) -> Result<ta
     let route = path.split('?').next().unwrap_or_default();
     if !matches!(route, "/api/tree" | "/api/items" | "/api/search" | "/api/file" | "/api/raw" | "/api/trash"
         | "/api/trash/restore" | "/api/versions" | "/api/version" | "/api/versions/restore"
-        | "/api/backups" | "/api/templates" | "/api/resolve" | "/api/links" | "/api/folders"
+        | "/api/backups" | "/api/templates" | "/api/resolve" | "/api/links" | "/api/graph" | "/api/folders"
         | "/api/files" | "/api/upload" | "/api/move" | "/api/note-compose")
     {
         return Err(internal_error("Operazione locale non disponibile"));

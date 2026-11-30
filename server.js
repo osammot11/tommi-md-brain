@@ -228,26 +228,71 @@ async function allFiles(relative = '', output = [], depth = 0) {
   }
   return output;
 }
-function matchingFile(from, target, files) {
-  const base = String(target || '').split('|')[0].split('#')[0].trim();
-  if (!base || /^(?:[a-z]+:|\/\/)/i.test(base)) return null;
-  let decoded;
-  try { decoded = decodeURIComponent(base); } catch { decoded = base; }
-  const relative = posix.normalize(posix.join(posix.dirname('/' + from), decoded)).slice(1);
-  const candidates = [relative, `${relative}.md`, `${relative}.markdown`];
-  const exact = files.find(f => candidates.some(c => f.path.toLocaleLowerCase('it') === c.toLocaleLowerCase('it')));
-  if (exact) return exact;
-  const key = posix.basename(decoded).replace(/\.(md|markdown)$/i, '').toLocaleLowerCase('it');
-  const matches = files.filter(f => f.type === 'file' && f.name.replace(/\.(md|markdown)$/i, '').toLocaleLowerCase('it') === key);
-  return matches.length === 1 ? matches[0] : null;
+function fileResolver(files) {
+  const paths = new Map(), names = new Map();
+  const nameKey = name => name.replace(/\.(md|markdown)$/i, '').toLocaleLowerCase('it');
+  for (const [index, file] of files.entries()) {
+    const path = file.path.toLocaleLowerCase('it');
+    if (!paths.has(path)) paths.set(path, { file, index });
+    const name = nameKey(file.name);
+    names.set(name, names.has(name) ? null : file);
+  }
+  return (from, target) => {
+    const base = String(target || '').split('|')[0].split('#')[0].trim();
+    if (!base || /^(?:[a-z]+:|\/\/)/i.test(base)) return null;
+    let decoded;
+    try { decoded = decodeURIComponent(base); } catch { decoded = base; }
+    const relative = posix.normalize(posix.join(posix.dirname('/' + from), decoded)).slice(1).toLocaleLowerCase('it');
+    let exact;
+    for (const path of [relative, relative + '.md', relative + '.markdown']) {
+      const candidate = paths.get(path);
+      if (candidate && (!exact || candidate.index < exact.index)) exact = candidate;
+    }
+    return exact?.file || names.get(nameKey(posix.basename(decoded))) || null;
+  };
 }
 function noteTargets(content) {
   const targets = [];
-  for (const match of content.matchAll(/!?(?:\[\[([^\]]+)\]\]|\[[^\]]*\]\(([^)]+)\))/g)) targets.push(match[1] || match[2]);
+  let fence;
+  for (const line of content.split(/\r?\n/)) {
+    const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+      continue;
+    }
+    if (marker) { fence = marker[1]; continue; }
+    for (const match of line.matchAll(/(\x60+).*?\1|(?<!\\)!?(?:\[\[([^\]]+)\]\]|\[[^\]]*\]\(([^)]+)\))/g)) {
+      const target = match[2] || match[3];
+      if (target) targets.push(target);
+    }
+  }
   return targets;
 }
 function markdownPath(path) {
   return /\.(md|markdown)$/i.test(path);
+}
+
+async function noteGraph() {
+  const files = await allFiles();
+  const notes = files.filter(file => markdownPath(file.path) && file.size <= maxText);
+  const notePaths = new Set(notes.map(note => note.path));
+  const resolve = fileResolver(files);
+  const edges = [];
+  for (const note of notes) {
+    let content;
+    try { content = await fs.readFile(await assertSafe(note.path), 'utf8'); }
+    catch (error) {
+      if (error.code === 'ENOENT' || error.status === 404) continue;
+      throw error;
+    }
+    const destinations = new Set();
+    for (const target of noteTargets(content)) {
+      const path = resolve(note.path, target)?.path;
+      if (path !== note.path && notePaths.has(path)) destinations.add(path);
+    }
+    for (const to of destinations) edges.push({ from: note.path, to });
+  }
+  return { nodes: notes.map(({ path, name }) => ({ path, name })), edges };
 }
 
 function linkDestination(from, target) {
@@ -261,7 +306,7 @@ function splitNote(content) {
   return { metadata: '', header: '', body: content };
 }
 
-function rewriteComposedLinks(content, before, after, files, source, destination) {
+function rewriteComposedLinks(content, before, after, resolve, source, destination) {
   const { header, body } = splitNote(content);
   let fence = '';
   const lines = body.split('\n').map(line => {
@@ -283,7 +328,7 @@ function rewriteComposedLinks(content, before, after, files, source, destination
         const anchor = anchorAt < 0 ? '' : link.slice(anchorAt);
         const path = anchorAt < 0 ? link : link.slice(0, anchorAt);
         if (!path) return whole;
-        const matched = matchingFile(before, path, files);
+        const matched = resolve(before, path);
         if (!matched) return whole;
         const target = matched.path === source ? destination : matched.path;
         if (matched.path !== source && posix.dirname(before) === posix.dirname(after)) return whole;
@@ -350,9 +395,10 @@ async function composeNote(req) {
     create = { path: destination, full: await assertSafe(destination, true), content: selection.replaceAll('\n', eol) };
   } else {
     const all = await allFiles();
+    const resolve = fileResolver(all);
     const target = await readNote(destination);
     const sourceContent = splitNote(original);
-    const moved = rewriteComposedLinks(sourceContent.body, source, destination, all, source, destination).trimEnd();
+    const moved = rewriteComposedLinks(sourceContent.body, source, destination, resolve, source, destination).trimEnd();
     const targetText = target.bytes.toString('utf8');
     const eol = targetText.includes('\r\n') && !/(?<!\r)\n|\r(?!\n)/.test(targetText) ? '\r\n' : '\n';
     let appended = moved;
@@ -361,7 +407,7 @@ async function composeNote(req) {
       const fence = '\x60'.repeat(fenceLength);
       appended = [fence + 'yaml\n' + sourceContent.metadata + '\n' + fence, moved].filter(Boolean).join('\n\n');
     }
-    let targetContent = rewriteComposedLinks(targetText, destination, destination, all, source, destination);
+    let targetContent = rewriteComposedLinks(targetText, destination, destination, resolve, source, destination);
     if (appended) {
       if (targetContent && !targetContent.endsWith(eol + eol)) targetContent += targetContent.endsWith(eol) ? eol : eol + eol;
       targetContent += appended.replace(/\r\n?/g, '\n').replaceAll('\n', eol) + eol;
@@ -371,7 +417,7 @@ async function composeNote(req) {
       if (!markdownPath(entry.path) || entry.path === source || entry.path === destination || entry.size > maxText) continue;
       const note = await readNote(entry.path);
       const content = note.bytes.toString('utf8');
-      const rewritten = rewriteComposedLinks(content, entry.path, entry.path, all, source, destination);
+      const rewritten = rewriteComposedLinks(content, entry.path, entry.path, resolve, source, destination);
       if (rewritten !== content) changes.push({ note, content: rewritten });
     }
   }
@@ -508,26 +554,18 @@ async function api(req, res, url) {
   if (url.pathname === '/api/resolve' && req.method === 'GET') {
     const from = cleanPath(url.searchParams.get('from') || '');
     const target = url.searchParams.get('target') || '';
-    const found = matchingFile(from, target, await allFiles());
+    const found = fileResolver(await allFiles())(from, target);
     if (!found) throw error(404, 'Collegamento non trovato o ambiguo');
     return send(res, 200, { item: found });
   }
+  if (url.pathname === '/api/graph' && req.method === 'GET') return send(res, 200, await noteGraph());
   if (url.pathname === '/api/links' && req.method === 'GET') {
     const relative = cleanPath(url.searchParams.get('path') || '');
     if (!relative) throw error(400, 'Nota richiesta');
-    const files = await allFiles();
-    const notes = files.filter(f => /\.(md|markdown)$/i.test(f.name) && f.size <= maxText);
-    const outbound = new Set(), backlinks = new Set();
-    for (const note of notes) {
-      const content = await fs.readFile(localPath(note.path), 'utf8');
-      for (const target of noteTargets(content)) {
-        const matched = matchingFile(note.path, target, notes);
-        if (!matched) continue;
-        if (note.path === relative && matched.path !== relative) outbound.add(matched.path);
-        if (matched.path === relative && note.path !== relative) backlinks.add(note.path);
-      }
-    }
-    return send(res, 200, { outbound: [...outbound].sort(), backlinks: [...backlinks].sort() });
+    const { edges } = await noteGraph();
+    const outbound = edges.filter(edge => edge.from === relative).map(edge => edge.to).sort();
+    const backlinks = edges.filter(edge => edge.to === relative).map(edge => edge.from).sort();
+    return send(res, 200, { outbound, backlinks });
   }
   if (url.pathname === '/api/tree' && req.method === 'GET') {
     const files = url.searchParams.get('files') === '1' ? [] : undefined;
@@ -641,7 +679,7 @@ async function api(req, res, url) {
 }
 async function staticFile(req, res, url) {
   if (!['GET', 'HEAD'].includes(req.method)) throw error(405, 'Metodo non consentito');
-  const scripts = ['/app.js', '/desktop.js', '/upload.js', '/markdown.js', '/editor.js', '/table-editor.js', '/editor-deps.js', '/note-find.js', '/note-outline.js'];
+  const scripts = ['/app.js', '/desktop.js', '/upload.js', '/markdown.js', '/editor.js', '/table-editor.js', '/editor-deps.js', '/note-find.js', '/note-outline.js', '/note-graph.js'];
   const files = { '/': ['index.html', 'text/html; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
   const asset = scripts.includes(url.pathname) ? [url.pathname.slice(1), 'text/javascript; charset=utf-8'] : files[url.pathname];
   if (!asset) throw error(404, 'Pagina non trovata');

@@ -318,6 +318,35 @@ kbd { color: var(--muted); background: var(--sidebar); border: 1px solid var(--b
 .empty { padding: 52px 15px; text-align: center; color: var(--muted); }
 .empty h2 { font-size: 17px; margin: 0 0 10px; color: var(--text); }
 .empty p { font-size: 13px; }
+.graph-view { display: flex; flex-direction: column; padding-bottom: 16px; }
+.graph-view .page-head { margin-bottom: 15px; }
+.graph-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 9px; }
+.graph-toolbar .search-box { flex: 1 1 155px; max-width: 310px; }
+.graph-option { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.graph-option input { accent-color: var(--accent); }
+#graph-status { color: var(--muted); font-size: 12px; }
+.graph-surface {
+  position: relative;
+  flex: 1 0 220px;
+  min-height: 220px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+#graph-canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; cursor: grab; touch-action: none; }
+#graph-canvas:focus-visible { outline-offset: -3px; }
+#graph-canvas.dragging { cursor: grabbing; }
+.graph-empty { position: absolute; inset: 0 16px; display: grid; place-content: center; margin: 0; color: var(--muted); text-align: center; font-size: 13px; pointer-events: none; }
+.graph-zoom { position: absolute; bottom: 10px; right: 10px; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); }
+#graph-fit { color: var(--accent); }
+.graph-zoom .button, .graph-zoom .icon-button { min-height: 30px; height: 30px; }
+.graph-notes { margin-top: 8px; font-size: 12px; }
+.graph-notes summary { width: fit-content; padding: 5px 0; color: var(--muted); }
+.graph-notes ul { list-style: none; margin: 0; padding: 4px; max-height: min(160px, 25dvh); overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+.graph-notes button { display: grid; gap: 1px; width: 100%; padding: 5px 7px; border-radius: 4px; text-align: left; overflow-wrap: anywhere; }
+.graph-notes button:hover { background: var(--hover); color: var(--accent); }
+.graph-notes small { color: var(--muted); }
 .restore-button { color: var(--accent); font-size: 11px; border-radius: 4px; justify-self: end; padding: 4px; }
 #trash-view .list-header, #trash-view .item-row { grid-template-columns: minmax(0,1fr) minmax(86px,118px) 60px auto; }
 

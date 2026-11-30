@@ -35,6 +35,7 @@ test('flusso file e protezioni principali', async () => {
       return { status: response.status, data: await response.json().catch(() => ({})), response };
     };
     assert.equal((await request('GET', '/api/items')).status, 401);
+    assert.equal((await request('GET', '/api/graph')).status, 401);
     assert.equal((await request('POST', '/api/login', { password: 'wrong' })).status, 401);
     const login = await request('POST', '/api/login', { password: 'test-password' });
     assert.equal(login.status, 200);
@@ -69,6 +70,16 @@ test('flusso file e protezioni principali', async () => {
     assert.equal((await request('POST', '/api/files', { path: 'Link.md', content: 'Vedi [[Idea]]' }, cookie)).status, 201);
     assert.equal((await request('GET', '/api/resolve?from=Link.md&target=Idea', undefined, cookie)).data.item.path, 'Idea.md');
     assert.deepEqual((await request('GET', '/api/links?path=Idea.md', undefined, cookie)).data.backlinks, ['Link.md']);
+    assert.equal((await request('POST', '/api/files', {
+      path: 'Progetti/Schema.markdown',
+      content: '---\ncollegato: "[[Idea#titolo|Idea]]"\n---\n\n[Stessa nota](../Idea.md)\n[[Schema]]\n[[Mancante]]\n`[[Link]]`\n\n```md\n[[Link]]\n```\n'
+    }, cookie)).status, 201);
+    const graph = (await request('GET', '/api/graph', undefined, cookie)).data;
+    assert.deepEqual(graph.nodes.map(node => node.path).sort(), ['Idea.md', 'Link.md', 'Progetti/Schema.markdown']);
+    assert.deepEqual(graph.edges, [
+      { from: 'Progetti/Schema.markdown', to: 'Idea.md' },
+      { from: 'Link.md', to: 'Idea.md' }
+    ]);
     const template = await request('POST', '/api/templates', { name: 'Mio modello', content: '# {{title}}' }, cookie);
     assert.equal(template.status, 201);
     assert.equal((await request('GET', '/api/templates', undefined, cookie)).data.templates.some(t => t.name === 'Mio modello'), true);
